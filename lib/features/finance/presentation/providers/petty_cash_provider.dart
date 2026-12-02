@@ -174,17 +174,10 @@ class PettyCashProvider with ChangeNotifier {
   }
 
   /// Expenses on [accountId] not yet paid from the account (draft, pending
-  /// or approved-but-unpaid). Cash already handed out for these is not in
-  /// the ledger yet, so it makes the drawer look short.
+  /// or approved-but-unpaid). The register cannot close while any exist.
   Future<List<ExpenseEntity>> getUnpostedExpenses(String accountId) async {
     final all = await financeRepository.getExpensesByAccount(accountId);
-    return all
-        .where((e) =>
-            !e.isNonWallet &&
-            (e.status == ExpenseStatus.draft ||
-                e.status == ExpenseStatus.pending ||
-                e.status == ExpenseStatus.approved))
-        .toList();
+    return all.where((e) => e.blocksPettyCashClose).toList();
   }
 
   Future<String> uploadClosingSheet(XFile file, String sessionId) async {

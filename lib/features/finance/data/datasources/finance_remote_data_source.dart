@@ -1521,6 +1521,21 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     if (pre.status != PettyCashSessionStatus.open) {
       throw StateError('Only open sessions can be closed');
     }
+    // Rule: a register closes only once every expense on its account is
+    // cleared (paid or rejected). Firestore client transactions cannot run
+    // queries, so this is checked here, just before the transaction.
+    final uncleared = (await getExpensesByAccount(pre.fundAccountId))
+        .where((e) => e.blocksPettyCashClose)
+        .toList();
+    if (uncleared.isNotEmpty) {
+      final n = uncleared.length;
+      throw StateError(
+        '$n expense${n == 1 ? ' is' : 's are'} still waiting to be cleared '
+        'on this account (draft, pending approval or approved but not '
+        'paid). Pay or reject ${n == 1 ? 'it' : 'them'} before closing the '
+        'register.',
+      );
+    }
     // The day's deposits/expenses, kept on the session for the history view.
     // The expected amounts themselves come from the account inside the
     // transaction below.
