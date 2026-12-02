@@ -15,6 +15,7 @@ import '../providers/fund_account_provider.dart';
 import '../providers/finance_provider.dart';
 import '../providers/cash_advance_provider.dart';
 import '../../domain/entities/cash_advance_entity.dart';
+import '../../domain/entities/expense_entity.dart';
 import '../../domain/entities/fund_transaction_entity.dart';
 import '../../domain/entities/petty_cash_session_entity.dart';
 import '../../domain/entities/session_expense_item.dart';
@@ -1460,6 +1461,20 @@ class _PettyCashPageState extends State<PettyCashPage> {
     final messenger = ScaffoldMessenger.of(context);
     final formatter = NumberFormat('#,##0.00', 'en_US');
 
+    // Rule: every expense on the account must be cleared (paid or rejected)
+    // before the register can close. Checked up front so nobody counts the
+    // drawer for nothing. If this read fails, the dialog and the server
+    // still enforce the rule.
+    try {
+      final uncleared = await provider.getUnpostedExpenses(session.fundAccountId);
+      if (!context.mounted) return;
+      if (uncleared.isNotEmpty) {
+        await _showCloseBlockedDialog(context, uncleared);
+        return;
+      }
+    } catch (_) {}
+    if (!context.mounted) return;
+
     final closed = await showPettyCashCloseDialog(
       context: context,
       provider: provider,
@@ -1488,6 +1503,143 @@ class _PettyCashPageState extends State<PettyCashPage> {
                   'your count; awaiting admin verification.',
         ),
         backgroundColor: diff.abs() < 0.005 ? FinDT.success : FinDT.warning,
+      ),
+    );
+  }
+
+  /// Explains why the register cannot close yet and lists the expenses that
+  /// still need to be paid or rejected.
+  Future<void> _showCloseBlockedDialog(
+    BuildContext context,
+    List<ExpenseEntity> uncleared,
+  ) {
+    final amountFmt = NumberFormat('#,##0.00', 'en_US');
+    final dateFmt = DateFormat('dd MMM yyyy');
+    final sorted = [...uncleared]..sort((a, b) => a.date.compareTo(b.date));
+    final total = sorted.fold<int>(0, (s, e) => s + e.resolvedAmountMinor);
+    final n = sorted.length;
+
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: finDialogShape,
+        title: finDialogTitle(
+          'Cannot close the register yet',
+          icon: Icons.block_rounded,
+          iconColor: FinDT.danger,
+        ),
+        content: SizedBox(
+          width: 520.w,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$n expense${n == 1 ? '' : 's'} on this account '
+                '(${amountFmt.format(total / 100)} SAR) '
+                '${n == 1 ? 'is' : 'are'} still waiting to be cleared. '
+                'Every expense must be paid or rejected before the register '
+                'can close.',
+                style: GoogleFonts.inter(
+                  fontSize: 12.sp,
+                  color: FinDT.textPrimary,
+                  height: 1.4,
+                ),
+              ),
+              SizedBox(height: 12.h),
+              Flexible(
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: FinDT.border),
+                    borderRadius: BorderRadius.circular(8.r),
+                  ),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: sorted.length,
+                    separatorBuilder: (_, __) =>
+                        Divider(height: 1, color: FinDT.border),
+                    itemBuilder: (_, i) {
+                      final e = sorted[i];
+                      final label = e.description?.trim().isNotEmpty == true
+                          ? e.description!.trim()
+                          : e.expenseType;
+                      return Padding(
+                        padding: EdgeInsets.symmetric(
+                            horizontal: 10.w, vertical: 8.h),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12.sp,
+                                      fontWeight: FontWeight.w600,
+                                      color: FinDT.textPrimary,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${e.referenceNumber} • '
+                                    '${dateFmt.format(e.date)} • '
+                                    '${e.submittedBy}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 10.sp,
+                                      color: FinDT.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(width: 8.w),
+                            Container(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: 6.w, vertical: 2.h),
+                              decoration: BoxDecoration(
+                                color: FinDT.warning.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6.r),
+                              ),
+                              child: Text(
+                                e.status.displayName,
+                                style: GoogleFonts.inter(
+                                  fontSize: 10.sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: FinDT.warning,
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: 10.w),
+                            Text(
+                              '${amountFmt.format(e.resolvedAmountMinor / 100)} SAR',
+                              style: GoogleFonts.inter(
+                                fontSize: 12.sp,
+                                fontWeight: FontWeight.w700,
+                                color: FinDT.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          finDialogActionButton(
+            onPressed: () => finSafePop(ctx),
+            label: 'OK',
+          ),
+        ],
       ),
     );
   }
