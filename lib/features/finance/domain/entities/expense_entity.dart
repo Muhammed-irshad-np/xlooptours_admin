@@ -191,6 +191,15 @@ class ExpenseEntity extends Equatable {
   int get resolvedAmountMinor =>
       amountMinor ?? (amount * 100).round();
 
+  /// A wallet expense still waiting to be cleared (draft, pending approval,
+  /// or approved but not paid). A petty cash register cannot close while its
+  /// account has any: each must be paid or rejected first.
+  bool get blocksPettyCashClose =>
+      !isNonWallet &&
+      (status == ExpenseStatus.draft ||
+          status == ExpenseStatus.pending ||
+          status == ExpenseStatus.approved);
+
   /// Whether [employeeId] on this row means the beneficiary.
   ///
   /// The manual expense form used to write the *submitter* into [employeeId]

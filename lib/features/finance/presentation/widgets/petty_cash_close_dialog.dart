@@ -844,13 +844,13 @@ class _PettyCashCloseDialogState extends State<PettyCashCloseDialog> {
     final total = _unposted.fold<int>(0, (s, e) => s + e.resolvedAmountMinor);
     final n = _unposted.length;
     return _notice(
-      color: FinDT.warning,
-      icon: Icons.hourglass_top_rounded,
+      color: FinDT.danger,
+      icon: Icons.block_rounded,
       text: '$n expense${n == 1 ? '' : 's'} on this account '
-          '(${_fmt.format(total / 100)} SAR) ${n == 1 ? 'is' : 'are'} not paid '
-          'from the account yet. If you already handed out the cash, the '
-          'count will look short - get ${n == 1 ? 'it' : 'them'} approved '
-          'before closing.',
+          '(${_fmt.format(total / 100)} SAR) ${n == 1 ? 'is' : 'are'} still '
+          'waiting to be cleared (draft, pending approval or approved but not '
+          'paid). The register cannot close until ${n == 1 ? 'it is' : 'they '
+          'are'} paid or rejected.',
     );
   }
 
@@ -1027,6 +1027,16 @@ class _PettyCashCloseDialogState extends State<PettyCashCloseDialog> {
       return [
         back,
         finDialogActionButton(onPressed: null, label: 'Close Register'),
+      ];
+    }
+
+    if (_unposted.isNotEmpty) {
+      return [
+        back,
+        finDialogActionButton(
+          onPressed: null,
+          label: 'Clear pending expenses first',
+        ),
       ];
     }
 
