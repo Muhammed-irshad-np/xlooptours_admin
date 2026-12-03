@@ -14,6 +14,7 @@ import 'package:xloop_invoice/features/finance/presentation/widgets/finance_dial
 import 'package:xloop_invoice/features/user_management/domain/entities/managed_user_entity.dart';
 import 'package:xloop_invoice/features/user_management/domain/entities/role_entity.dart';
 import 'package:xloop_invoice/features/user_management/presentation/providers/user_management_provider.dart';
+import 'fin_horizontal_scroll.dart';
 
 /// Comprehensive Master Data view for Finance Roles, Workflow Permissions & Multi-Level Approvals.
 ///
@@ -198,8 +199,7 @@ class _FinanceWorkflowPolicyViewState extends State<FinanceWorkflowPolicyView> {
       ),
     ];
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return FinHorizontalScroll(
       child: Row(
         children: List.generate(categories.length, (index) {
           final isSelected = _activeCategoryIndex == index;

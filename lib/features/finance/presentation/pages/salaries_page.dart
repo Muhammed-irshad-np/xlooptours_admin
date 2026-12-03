@@ -23,6 +23,7 @@ import '../widgets/finance_dialog_helpers.dart';
 import '../widgets/payment_receipt_dialog.dart';
 import 'finance_dashboard_page.dart';
 import 'package:xloop_invoice/core/widgets/app_dropdown.dart';
+import '../widgets/fin_horizontal_scroll.dart';
 
 /// Which list the page shows: staff payroll or the month's external staff.
 enum _SalaryTab { payroll, trips }
@@ -837,8 +838,7 @@ class _SalariesPageState extends State<SalariesPage> {
           ),
           SizedBox(width: 12.w),
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+            child: FinHorizontalScroll(
               child: Row(
                 children: [
                   _buildStatusPill(label: 'All', count: rows.length, value: 'ALL'),

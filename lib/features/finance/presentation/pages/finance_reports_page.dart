@@ -19,6 +19,7 @@ import '../providers/finance_report_provider.dart';
 import '../providers/fund_account_provider.dart';
 import '../widgets/expense_status_badge.dart';
 import 'finance_dashboard_page.dart';
+import '../widgets/fin_horizontal_scroll.dart';
 
 /// Finance → Reports: pick a report, filter it, read it on screen and
 /// download it as Excel or PDF.
@@ -1619,8 +1620,8 @@ class _TableCard extends StatelessWidget {
               ],
             );
             if (width > c.maxWidth) {
-              body = SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+              body = FinHorizontalScroll(
+                scrollbarOnTop: true,
                 child: SizedBox(width: width, child: body),
               );
             }
