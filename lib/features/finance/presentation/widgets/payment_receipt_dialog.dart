@@ -261,9 +261,16 @@ class _ReceiptPreview extends StatelessWidget {
           ),
           SizedBox(height: 2.h),
           Text(PaymentReceiptService.purpose(p), style: muted()),
+          if (PaymentReceiptService.tripsLabel(p) != null)
+            Text(
+              'No. of trips: ${PaymentReceiptService.tripsLabel(p)}',
+              style: muted(),
+            ),
           Text(
-            'Paid ${PaymentReceiptService.paidOn(p)} · '
-            '${PaymentReceiptService.methodLabel(p.paymentMethod)}',
+            PaymentReceiptService.showPaidVia(p)
+                ? 'Paid ${PaymentReceiptService.paidOn(p)} · '
+                    '${PaymentReceiptService.methodLabel(p.paymentMethod)}'
+                : 'Paid ${PaymentReceiptService.paidOn(p)}',
             style: muted(),
           ),
           Divider(height: 20.h, color: FinDT.border),

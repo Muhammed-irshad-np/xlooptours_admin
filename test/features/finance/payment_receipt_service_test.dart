@@ -49,12 +49,15 @@ void main() {
     expect(PaymentReceiptService.receiptNumber(payment), 'RCP-202611-123456');
     final text = PaymentReceiptService.whatsAppText(payment);
     expect(text, contains('Paid to: Ahmed Ali'));
-    expect(text, contains('Trip payment - November 2026 (12 trips)'));
+    expect(text, contains('For: Trip payment - November 2026'));
+    expect(text, contains('No. of trips: 12'));
     expect(text, contains('Trip earnings: 1,200.00 SAR'));
     expect(text, contains('Extra (fuel): 50.00 SAR'));
     expect(text, contains('Advance recovered: - 100.00 SAR'));
     expect(text, contains('*Net paid: 1,150.00 SAR*'));
-    expect(text, contains('Paid via: STC Pay'));
+    // External drivers' receipts leave out the payment method.
+    expect(text, isNot(contains('Paid via')));
+    expect(text, isNot(contains('Xloop')));
   });
 
   test('builds a PDF, even with non-Latin names', () async {
