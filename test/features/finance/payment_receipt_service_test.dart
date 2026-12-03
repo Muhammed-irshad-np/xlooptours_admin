@@ -60,6 +60,26 @@ void main() {
     expect(text, isNot(contains('Xloop')));
   });
 
+  test('a note typed when sharing goes on the message', () {
+    final text = PaymentReceiptService.whatsAppText(
+      payment,
+      note: '  Includes 2 airport trips  ',
+    );
+    expect(text, contains('*Note:* Includes 2 airport trips'));
+    expect(text.indexOf('*Note:*'), greaterThan(text.indexOf('Net paid')));
+    // A blank note leaves the message as it was.
+    expect(PaymentReceiptService.whatsAppText(payment, note: '   '),
+        PaymentReceiptService.whatsAppText(payment));
+  });
+
+  test('builds a PDF with a note', () async {
+    final bytes = await PaymentReceiptService.buildPdf(
+      payment,
+      note: 'Includes 2 airport trips — paid early',
+    );
+    expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+  });
+
   test('builds a PDF, even with non-Latin names', () async {
     final bytes = await PaymentReceiptService.buildPdf(
       SalaryPaymentEntity(
