@@ -25,6 +25,10 @@ class PaymentReceiptService {
 
   static const companyName = 'Xloop Tours W.L.L';
 
+  /// Whether receipts carry the company name, CR number and contact. Off for
+  /// now at the owner's request; set back to true to show them again.
+  static const showCompanyDetails = false;
+
   static final _money = NumberFormat('#,##0.00', 'en_US');
   static final _date = DateFormat('d MMM y');
 
@@ -112,7 +116,11 @@ class PaymentReceiptService {
   /// The receipt as a WhatsApp message (`*bold*` is WhatsApp formatting).
   static String whatsAppText(SalaryPaymentEntity p) {
     final buf = StringBuffer()
-      ..writeln('*$companyName - Payment Receipt*')
+      ..writeln(
+        showCompanyDetails
+            ? '*$companyName - Payment Receipt*'
+            : '*Payment Receipt*',
+      )
       ..writeln('Receipt No: ${receiptNumber(p)}')
       ..writeln('Date: ${paidOn(p)}')
       ..writeln()
@@ -246,7 +254,9 @@ class PaymentReceiptService {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Expanded(
-                  child: pw.Column(
+                  child: !showCompanyDetails
+                      ? pw.SizedBox()
+                      : pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       pw.Text(
