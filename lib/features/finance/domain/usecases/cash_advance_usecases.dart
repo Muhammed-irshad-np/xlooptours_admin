@@ -26,6 +26,7 @@ class SettleCashAdvanceUseCase {
     required String actorUserId,
     required bool returnToFund,
     String? returnToAccountId,
+    String? returnPaymentMethod,
     List<ExpenseEntity> spentExpenses = const [],
   }) =>
       repository.settleCashAdvance(
@@ -35,6 +36,7 @@ class SettleCashAdvanceUseCase {
         actorUserId: actorUserId,
         returnToFund: returnToFund,
         returnToAccountId: returnToAccountId,
+        returnPaymentMethod: returnPaymentMethod,
         spentExpenses: spentExpenses,
       );
 }

@@ -41,6 +41,10 @@ class CashAdvanceEntity extends Equatable {
   final String? notes;
   final DateTime createdAt;
 
+  /// Petty cash only: which drawer bucket the advance was paid out of,
+  /// 'cash' or 'stcPay'. Null on other accounts and on older advances.
+  final String? paymentMethod;
+
   const CashAdvanceEntity({
     required this.id,
     required this.fundAccountId,
@@ -60,6 +64,7 @@ class CashAdvanceEntity extends Equatable {
     this.settledAt,
     this.notes,
     required this.createdAt,
+    this.paymentMethod,
   });
 
   int get resolvedAmountMinor => amountMinor ?? (amount * 100).round();
@@ -93,6 +98,7 @@ class CashAdvanceEntity extends Equatable {
       settledAt: settledAt ?? this.settledAt,
       notes: notes ?? this.notes,
       createdAt: createdAt,
+      paymentMethod: paymentMethod,
     );
   }
 

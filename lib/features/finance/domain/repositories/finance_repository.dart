@@ -122,7 +122,8 @@ abstract class FinanceRepository {
   /// otherwise recovered), plus each of [spentExpenses] as a tracking-only
   /// expense of what the employee spent it on. With [returnToFund], the
   /// returned cash is deposited into [returnToAccountId], or the account the
-  /// advance was paid from when that is null.
+  /// advance was paid from when that is null. On a petty cash account
+  /// [returnPaymentMethod] ('cash' or 'stcPay') says which bucket it goes into.
   Future<CashAdvanceEntity> settleCashAdvance({
     required String advanceId,
     required double settleAmountMajor,
@@ -130,6 +131,7 @@ abstract class FinanceRepository {
     required String actorUserId,
     required bool returnToFund,
     String? returnToAccountId,
+    String? returnPaymentMethod,
     List<ExpenseEntity> spentExpenses = const [],
   });
 

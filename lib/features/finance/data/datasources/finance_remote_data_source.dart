@@ -170,6 +170,7 @@ abstract class FinanceRemoteDataSource {
     required String actorUserId,
     required bool returnToFund,
     String? returnToAccountId,
+    String? returnPaymentMethod,
     List<ExpenseEntity> spentExpenses = const [],
   });
 
@@ -2293,7 +2294,15 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       );
     }
 
-    // Prefer total-balance deduction so non-split wallets work.
+    // A petty cash drawer pays out of the bucket the issuer picked (cash or
+    // STC Pay); other accounts, and drawers with no split yet, use the total.
+    final bucket = account.isPettyCash
+        ? _resolvePaymentBucket(
+            paymentMethod: advance.paymentMethod ?? 'cash',
+            cashBalance: account.cashBalance,
+            stcPayBalance: account.stcPayBalance,
+          )
+        : FundBucket.total;
     final tx = await postFundMovement(
       PostFundRequest(
         fundAccountId: advance.fundAccountId,
@@ -2304,7 +2313,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
             'Advance to ${advance.employeeName}: ${advance.purpose}',
         performedBy: advance.issuedBy,
         performedByUserId: advance.issuedByUserId,
-        bucket: FundBucket.total,
+        bucket: bucket,
         credit: false,
         auditNote: 'cash_advance:${advance.id}',
         date: advance.issuedAt,
@@ -2328,6 +2337,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       issueLedgerEntryId: tx.id,
       notes: advance.notes,
       createdAt: advance.createdAt,
+      paymentMethod: account.isPettyCash ? advance.paymentMethod ?? 'cash' : null,
     );
     await _advances.doc(advance.id).set(withLedger.toJson());
     await _writeAudit(
@@ -2349,6 +2359,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     required String actorUserId,
     required bool returnToFund,
     String? returnToAccountId,
+    String? returnPaymentMethod,
     List<ExpenseEntity> spentExpenses = const [],
   }) async {
     if (settleAmountMajor < 0 || spentExpenses.any((e) => e.amount <= 0)) {
@@ -2378,6 +2389,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         ? returnToAccountId!
         : advance.fundAccountId;
     String? returnAccountName;
+    var returnBucket = FundBucket.total;
     if (returnToFund && settleAmountMajor > 0) {
       final account = await _getFundAccountOrThrow(returnAccountId);
       if (!account.isActive) {
@@ -2391,6 +2403,17 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       }
       await _requireOpenSessionIfPetty(account, 'return advance cash to');
       returnAccountName = account.name;
+      // Cash handed back to a petty drawer lands in the bucket the settler
+      // picked; without a pick it goes where the advance was paid from.
+      if (account.isPettyCash) {
+        final method = returnPaymentMethod ??
+            (returnAccountId == advance.fundAccountId
+                ? advance.paymentMethod
+                : null) ??
+            'cash';
+        returnBucket = _bucketFromPaymentMethod(method);
+        if (returnBucket == FundBucket.total) returnBucket = FundBucket.cash;
+      }
     }
     final returnedElsewhere =
         returnAccountName != null && returnAccountId != advance.fundAccountId;
@@ -2436,7 +2459,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
               : 'Advance settlement from ${advance.employeeName}',
           performedBy: actorName,
           performedByUserId: actorUserId,
-          bucket: FundBucket.total,
+          bucket: returnBucket,
           credit: true,
           auditNote: 'cash_advance_settle:${advance.id}',
         ),
@@ -2478,6 +2501,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       settledAt: fully ? now : advance.settledAt,
       notes: note.isEmpty ? null : note,
       createdAt: advance.createdAt,
+      paymentMethod: advance.paymentMethod,
     );
     final batch = firestore.batch();
     for (final e in spent) {
@@ -2548,6 +2572,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       settledAt: DateTime.now(),
       notes: note,
       createdAt: advance.createdAt,
+      paymentMethod: advance.paymentMethod,
     );
 
     // The loss is a real cost, so it lands in the expense list and reports.
