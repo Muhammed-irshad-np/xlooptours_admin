@@ -21,6 +21,7 @@ import 'expense_form_page.dart';
 import '../widgets/finance_dialog_helpers.dart';
 import 'finance_dashboard_page.dart';
 import 'package:xloop_invoice/core/widgets/app_dropdown.dart';
+import '../widgets/fin_horizontal_scroll.dart';
 
 /// Expense list page with filtering, search, and data table.
 class ExpenseListPage extends StatelessWidget {
@@ -114,8 +115,7 @@ class _AccountTabs extends StatelessWidget {
       policy: provider.policy,
     );
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return FinHorizontalScroll(
       child: Row(
         children: [
           _buildTab(
@@ -282,8 +282,7 @@ class _FiltersBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(14.r),
         border: Border.all(color: FinDT.border),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      child: FinHorizontalScroll(
         child: Row(
           children: [
             // Search
@@ -795,7 +794,9 @@ class _ExpenseDataTable extends StatelessWidget {
         bottomLeft: Radius.circular(14.r),
         bottomRight: Radius.circular(14.r),
       ),
-      child: _HorizontalScrollTable(
+      child: FinHorizontalScroll(
+        scrollbarOnTop: true,
+        fillWidth: true,
         child: DataTable(
           headingRowColor: WidgetStateProperty.all(const Color(0xFFF9FAFB)),
           headingTextStyle: GoogleFonts.inter(
@@ -2034,47 +2035,6 @@ class _LedgerReferenceLineState extends State<_LedgerReferenceLine> {
           ),
         );
       },
-    );
-  }
-}
-
-/// Horizontal scroller for wide tables with an always-visible scrollbar, so
-/// it's obvious when columns (like ACTIONS) sit past the right edge.
-class _HorizontalScrollTable extends StatefulWidget {
-  final Widget child;
-  const _HorizontalScrollTable({required this.child});
-
-  @override
-  State<_HorizontalScrollTable> createState() => _HorizontalScrollTableState();
-}
-
-class _HorizontalScrollTableState extends State<_HorizontalScrollTable> {
-  final _controller = ScrollController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) => Scrollbar(
-        controller: _controller,
-        thumbVisibility: true,
-        child: SingleChildScrollView(
-          controller: _controller,
-          scrollDirection: Axis.horizontal,
-          padding: EdgeInsets.only(bottom: 10.h),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minWidth: constraints.hasBoundedWidth ? constraints.maxWidth : 0,
-            ),
-            child: widget.child,
-          ),
-        ),
-      ),
     );
   }
 }

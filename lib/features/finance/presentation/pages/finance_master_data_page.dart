@@ -12,6 +12,7 @@ import '../widgets/finance_dialog_helpers.dart';
 import '../widgets/finance_workflow_policy_view.dart';
 import '../widgets/payroll_accounts_view.dart';
 import 'finance_dashboard_page.dart';
+import '../widgets/fin_horizontal_scroll.dart';
 
 /// Master Data Hub for the Finance module.
 ///
@@ -132,8 +133,7 @@ class _FinanceMasterDataPageState extends State<FinanceMasterDataPage> {
         borderRadius: BorderRadius.circular(12.r),
         border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      child: FinHorizontalScroll(
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: List.generate(tabs.length, (index) {

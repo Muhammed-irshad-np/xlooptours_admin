@@ -20,6 +20,7 @@ import '../widgets/petty_bucket_selector.dart';
 import '../widgets/settle_advance_dialog.dart';
 import 'finance_dashboard_page.dart';
 import 'package:xloop_invoice/core/widgets/app_dropdown.dart';
+import '../widgets/fin_horizontal_scroll.dart';
 
 /// Issue, monitor, and settle staff cash advances / operational floats.
 class CashAdvancesPage extends StatefulWidget {
@@ -482,8 +483,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                   SizedBox(height: 12.h),
 
                   // Status Filter Pills
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
+                  FinHorizontalScroll(
                     child: Row(
                       children: [
                         _buildStatusPill(

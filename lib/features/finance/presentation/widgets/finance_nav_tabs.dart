@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'fin_horizontal_scroll.dart';
 
 /// The tabs of the finance module, in display order.
 enum FinanceTab {
@@ -51,8 +52,7 @@ class FinanceNavTabs extends StatelessWidget {
           borderRadius: BorderRadius.circular(12.r),
           border: Border.all(color: const Color(0xFFE5E7EB)),
         ),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
+        child: FinHorizontalScroll(
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: tabs.map((tab) {
