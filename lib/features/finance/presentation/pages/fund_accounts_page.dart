@@ -17,6 +17,7 @@ import '../../domain/services/finance_permission_service.dart';
 import '../../../../features/employee/presentation/providers/employee_provider.dart';
 import '../../../../features/employee/domain/entities/employee_entity.dart';
 import '../widgets/finance_dialog_helpers.dart';
+import '../widgets/petty_bucket_selector.dart';
 import 'finance_dashboard_page.dart';
 import 'package:xloop_invoice/core/rbac/rbac_manager.dart';
 import 'package:xloop_invoice/core/widgets/app_dropdown.dart';
@@ -721,6 +722,9 @@ class _FundAccountsPageState extends State<FundAccountsPage> {
     final amountCtrl = TextEditingController();
     final reasonCtrl = TextEditingController();
     var increase = true;
+    // Petty cash only: the drawer bucket the adjustment corrects.
+    var adjustMethod = 'cash';
+    final isPetty = account.isPettyCash;
     bool isPosting = false;
 
     showDialog(
@@ -869,6 +873,17 @@ class _FundAccountsPageState extends State<FundAccountsPage> {
                         ),
                       ],
                     ),
+                    if (isPetty) ...[
+                      SizedBox(height: 14.h),
+                      PettyBucketSelector(
+                        account: account,
+                        selected: adjustMethod,
+                        label: 'Adjust Bucket *',
+                        enabled: !isPosting,
+                        onChanged: (m) =>
+                            setDialogState(() => adjustMethod = m),
+                      ),
+                    ],
                     SizedBox(height: 14.h),
                     TextFormField(
                       controller: amountCtrl,
@@ -890,8 +905,12 @@ class _FundAccountsPageState extends State<FundAccountsPage> {
                       validator: (v) {
                         final n = double.tryParse(v ?? '');
                         if (n == null || n <= 0) return 'Invalid amount';
-                        if (!increase && n > account.currentBalance) {
-                          return 'Cannot decrease below 0.00 (Current: ${account.currentBalance})';
+                        final current = isPetty
+                            ? PettyBucketSelector.availableFor(
+                                account, adjustMethod)
+                            : account.currentBalance;
+                        if (!increase && n > current + 1e-9) {
+                          return 'Cannot decrease below 0.00 (Current: $current)';
                         }
                         return null;
                       },
@@ -936,11 +955,22 @@ class _FundAccountsPageState extends State<FundAccountsPage> {
                     type: FundTransactionType.adjustment,
                     amountMajor: amount,
                     currency: account.currency,
-                    description:
-                        'ADJUSTMENT (${isIncrease ? '+' : '−'}): $reason',
+                    description: isPetty
+                        ? 'ADJUSTMENT (${isIncrease ? '+' : '−'}, '
+                            '${PettyBucketSelector.labelFor(adjustMethod)}): $reason'
+                        : 'ADJUSTMENT (${isIncrease ? '+' : '−'}): $reason',
                     performedBy: user?.actorLabel ?? 'Unknown',
                     performedByUserId: user?.id ?? '',
-                    bucket: FundBucket.total,
+                    // A drawer with no cash/STC split yet (both empty) can
+                    // only be decreased from its total.
+                    bucket: !isPetty ||
+                            (!isIncrease &&
+                                account.cashBalance <= 0 &&
+                                account.stcPayBalance <= 0)
+                        ? FundBucket.total
+                        : adjustMethod == 'stcPay'
+                            ? FundBucket.stcPay
+                            : FundBucket.cash,
                     credit: isIncrease,
                   );
                   if (ctx.mounted) Navigator.pop(ctx);
