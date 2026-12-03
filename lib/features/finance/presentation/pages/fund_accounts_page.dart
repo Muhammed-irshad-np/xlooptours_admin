@@ -22,6 +22,7 @@ import 'finance_dashboard_page.dart';
 import 'package:xloop_invoice/core/rbac/rbac_manager.dart';
 import 'package:xloop_invoice/core/widgets/app_dropdown.dart';
 import 'package:xloop_invoice/features/user_management/presentation/providers/user_management_provider.dart';
+import '../widgets/fin_horizontal_scroll.dart';
 
 /// Screen for managing virtual fund accounts and viewing transaction history.
 class FundAccountsPage extends StatefulWidget {
@@ -347,8 +348,7 @@ class _FundAccountsPageState extends State<FundAccountsPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Category Filter Chips
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
+        FinHorizontalScroll(
           child: Row(
             children: [
               _buildAccountFilterChip(
