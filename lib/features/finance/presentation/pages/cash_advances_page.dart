@@ -16,6 +16,7 @@ import '../providers/fund_account_provider.dart';
 import '../providers/finance_provider.dart';
 import '../providers/visible_fund_accounts.dart';
 import '../widgets/finance_dialog_helpers.dart';
+import '../widgets/petty_bucket_selector.dart';
 import '../widgets/settle_advance_dialog.dart';
 import 'finance_dashboard_page.dart';
 import 'package:xloop_invoice/core/widgets/app_dropdown.dart';
@@ -1227,7 +1228,8 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                               ),
                               SizedBox(width: 4.w),
                               Text(
-                                advance.fundAccountName ?? advance.fundAccountId,
+                                '${advance.fundAccountName ?? advance.fundAccountId}'
+                                '${advance.paymentMethod == null ? '' : ' · ${PettyBucketSelector.labelFor(advance.paymentMethod!)}'}',
                                 style: GoogleFonts.inter(
                                   fontSize: 10.sp,
                                   fontWeight: FontWeight.w600,
@@ -1476,6 +1478,8 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
 
     // Default to first account
     accountId = accounts.first.id;
+    // Petty cash only: which drawer bucket the advance is paid out of.
+    var paymentMethod = 'cash';
     bool isIssuing = false;
 
     await showDialog(
@@ -1486,6 +1490,10 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
             (a) => a.id == accountId,
             orElse: () => accounts.first,
           );
+          final isPetty = selectedAccount.isPettyCash;
+          final available = isPetty
+              ? PettyBucketSelector.availableFor(selectedAccount, paymentMethod)
+              : selectedAccount.currentBalance;
           final filteredEmployees = employmentType == null
               ? employees
               : employees
@@ -1570,6 +1578,16 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                         onChanged: isIssuing ? null : (v) => setInnerState(() => accountId = v),
                         validator: (v) => v == null ? 'Required' : null,
                       ),
+                      if (isPetty) ...[
+                        SizedBox(height: 12.h),
+                        PettyBucketSelector(
+                          account: selectedAccount,
+                          selected: paymentMethod,
+                          enabled: !isIssuing,
+                          onChanged: (m) =>
+                              setInnerState(() => paymentMethod = m),
+                        ),
+                      ],
                       SizedBox(height: 14.h),
                       Align(
                         alignment: Alignment.centerLeft,
@@ -1677,8 +1695,11 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                           if (n == null || n <= 0) {
                             return 'Enter a valid positive amount';
                           }
-                          if (n > selectedAccount.currentBalance) {
-                            return 'Exceeds current balance (${selectedAccount.currentBalance.toStringAsFixed(2)} ${selectedAccount.currency})';
+                          if (n > available + 1e-9) {
+                            final source = isPetty
+                                ? '${PettyBucketSelector.labelFor(paymentMethod)} balance'
+                                : 'current balance';
+                            return 'Exceeds $source (${available.toStringAsFixed(2)} ${selectedAccount.currency})';
                           }
                           return null;
                         },
@@ -1777,6 +1798,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                     issuedByUserId: user?.id,
                     issuedAt: issuedAt,
                     createdAt: now,
+                    paymentMethod: acc.isPettyCash ? paymentMethod : null,
                   );
 
                   final advProv = context.read<CashAdvanceProvider>();

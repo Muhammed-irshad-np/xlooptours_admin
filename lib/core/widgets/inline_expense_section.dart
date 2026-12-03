@@ -214,6 +214,16 @@ class InlineExpenseSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = controller;
+    // A petty cash drawer is paid out of its physical cash or its STC Pay,
+    // never a bank, so only those two are offered for it.
+    final isPetty = accounts
+            .where((a) => a.id == c.accountId)
+            .firstOrNull
+            ?.isPettyCash ??
+        false;
+    if (isPetty && c.paymentMethod != 'cash' && c.paymentMethod != 'stcPay') {
+      c.paymentMethod = 'cash';
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -344,6 +354,11 @@ class InlineExpenseSection extends StatelessWidget {
                     if (match.isNotEmpty) c.currency = match.first.currency;
                     c.accountRequiresReceipt =
                         match.isEmpty || match.first.receiptRequired;
+                    if (match.isNotEmpty &&
+                        match.first.isPettyCash &&
+                        c.paymentMethod == 'bank') {
+                      c.paymentMethod = 'cash';
+                    }
                     onChanged();
                   },
           ),
@@ -353,16 +368,20 @@ class InlineExpenseSection extends StatelessWidget {
             children: [
               Expanded(
                 child: AppDropdownFormField<String>(
+                  // Rebuilt when the options change so a reset value shows.
+                  key: ValueKey('method-$isPetty'),
                   initialValue: c.paymentMethod,
-                  decoration: const InputDecoration(
-                    labelText: 'Method',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: isPetty ? 'Cash / STC Pay' : 'Method',
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'cash', child: Text('Cash')),
-                    DropdownMenuItem(value: 'stcPay', child: Text('STC Pay')),
-                    DropdownMenuItem(value: 'bank', child: Text('Bank')),
+                  items: [
+                    const DropdownMenuItem(value: 'cash', child: Text('Cash')),
+                    const DropdownMenuItem(
+                        value: 'stcPay', child: Text('STC Pay')),
+                    if (!isPetty)
+                      const DropdownMenuItem(value: 'bank', child: Text('Bank')),
                   ],
                   onChanged: isSaving
                       ? null

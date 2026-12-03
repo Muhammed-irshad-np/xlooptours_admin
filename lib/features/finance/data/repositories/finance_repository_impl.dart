@@ -313,6 +313,7 @@ class FinanceRepositoryImpl implements FinanceRepository {
     required String actorUserId,
     required bool returnToFund,
     String? returnToAccountId,
+    String? returnPaymentMethod,
     List<ExpenseEntity> spentExpenses = const [],
   }) {
     return remoteDataSource.settleCashAdvance(
@@ -322,6 +323,7 @@ class FinanceRepositoryImpl implements FinanceRepository {
       actorUserId: actorUserId,
       returnToFund: returnToFund,
       returnToAccountId: returnToAccountId,
+      returnPaymentMethod: returnPaymentMethod,
       spentExpenses: spentExpenses,
     );
   }
