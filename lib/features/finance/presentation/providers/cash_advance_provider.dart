@@ -62,6 +62,7 @@ class CashAdvanceProvider with ChangeNotifier {
     required String actorUserId,
     bool returnToFund = true,
     String? returnToAccountId,
+    String? returnPaymentMethod,
     List<ExpenseEntity> spentExpenses = const [],
   }) async {
     _error = null;
@@ -73,6 +74,7 @@ class CashAdvanceProvider with ChangeNotifier {
         actorUserId: actorUserId,
         returnToFund: returnToFund,
         returnToAccountId: returnToAccountId,
+        returnPaymentMethod: returnPaymentMethod,
         spentExpenses: spentExpenses,
       );
       final i = _advances.indexWhere((a) => a.id == advanceId);

@@ -20,6 +20,7 @@ class CashAdvanceModel extends CashAdvanceEntity {
     super.settledAt,
     super.notes,
     required super.createdAt,
+    super.paymentMethod,
   });
 
   Map<String, dynamic> toJson() => {
@@ -41,6 +42,7 @@ class CashAdvanceModel extends CashAdvanceEntity {
         'settledAt': settledAt?.toIso8601String(),
         'notes': notes,
         'createdAt': createdAt.toIso8601String(),
+        'paymentMethod': paymentMethod,
       };
 
   factory CashAdvanceModel.fromJson(Map<String, dynamic> json) {
@@ -74,6 +76,7 @@ class CashAdvanceModel extends CashAdvanceEntity {
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'] as String)
           : DateTime.now(),
+      paymentMethod: json['paymentMethod'] as String?,
     );
   }
 
@@ -96,5 +99,6 @@ class CashAdvanceModel extends CashAdvanceEntity {
         settledAt: e.settledAt,
         notes: e.notes,
         createdAt: e.createdAt,
+        paymentMethod: e.paymentMethod,
       );
 }

@@ -266,6 +266,7 @@ class FakeFinanceRepository implements FinanceRepository {
     required String actorUserId,
     required bool returnToFund,
     String? returnToAccountId,
+    String? returnPaymentMethod,
     List<ExpenseEntity> spentExpenses = const [],
   }) async => throw UnimplementedError();
 

@@ -20,6 +20,7 @@ import '../providers/finance_provider.dart';
 import '../providers/fund_account_provider.dart';
 import '../providers/visible_fund_accounts.dart';
 import 'finance_dialog_helpers.dart';
+import 'petty_bucket_selector.dart';
 import 'package:xloop_invoice/core/widgets/app_dropdown.dart';
 
 /// Settles an advance as cash handed back and/or what the employee spent it
@@ -75,7 +76,14 @@ class _SettleAdvanceDialogState extends State<_SettleAdvanceDialog> {
   /// advance was paid from.
   String? _returnAccountId;
 
+  /// Petty cash only: whether the returned money goes back into the drawer's
+  /// physical cash or its STC Pay. Starts on the bucket the advance left from.
+  late String _returnMethod = widget.advance.paymentMethod ?? 'cash';
+
   CashAdvanceEntity get _advance => widget.advance;
+
+  FundAccountEntity? get _returnAccount =>
+      _returnAccounts.where((a) => a.id == _returnAccountId).firstOrNull;
 
   /// Accounts the returned cash can go into: the user's own accounts (every
   /// account for admins) in the advance's currency.
@@ -166,7 +174,14 @@ class _SettleAdvanceDialogState extends State<_SettleAdvanceDialog> {
       ],
       onChanged: _isSettling
           ? null
-          : (v) => setState(() => _returnAccountId = v),
+          : (v) => setState(() {
+                _returnAccountId = v;
+                // Back on the source drawer, default to the bucket it left
+                // from; any other drawer starts on physical cash.
+                _returnMethod = v == _advance.fundAccountId
+                    ? _advance.paymentMethod ?? 'cash'
+                    : 'cash';
+              }),
       validator: (v) => _returnedValue > 0 && (v == null || v.isEmpty)
           ? 'Choose where the returned cash goes'
           : null,
@@ -218,6 +233,16 @@ class _SettleAdvanceDialogState extends State<_SettleAdvanceDialog> {
                 ),
                 SizedBox(height: 12.h),
                 _buildReturnAccountField(),
+                if (_returnAccount?.isPettyCash ?? false) ...[
+                  SizedBox(height: 10.h),
+                  PettyBucketSelector(
+                    account: _returnAccount!,
+                    selected: _returnMethod,
+                    label: 'Return Into *',
+                    enabled: !_isSettling,
+                    onChanged: (m) => setState(() => _returnMethod = m),
+                  ),
+                ],
                 SizedBox(height: 16.h),
                 Row(
                   children: [
@@ -678,6 +703,8 @@ class _SettleAdvanceDialogState extends State<_SettleAdvanceDialog> {
         actorUserId: user?.id ?? '',
         returnToFund: true,
         returnToAccountId: _returnAccountId,
+        returnPaymentMethod:
+            (_returnAccount?.isPettyCash ?? false) ? _returnMethod : null,
         spentExpenses: spent,
       );
       await fundProv.fetchAllAccounts();
