@@ -237,7 +237,9 @@ class _ReceiptPreview extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  PaymentReceiptService.companyName,
+                  PaymentReceiptService.showCompanyDetails
+                      ? PaymentReceiptService.companyName
+                      : 'Payment Receipt',
                   style: GoogleFonts.inter(
                     fontSize: 13.sp,
                     fontWeight: FontWeight.w800,
