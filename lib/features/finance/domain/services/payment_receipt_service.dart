@@ -25,6 +25,10 @@ class PaymentReceiptService {
 
   static const companyName = 'Xloop Tours W.L.L';
 
+  /// Whether receipts carry the company name, CR number and contact. Off for
+  /// now at the owner's request; set back to true to show them again.
+  static const showCompanyDetails = false;
+
   static final _money = NumberFormat('#,##0.00', 'en_US');
   static final _date = DateFormat('d MMM y');
 
@@ -44,12 +48,22 @@ class PaymentReceiptService {
     return DateFormat('MMMM y').format(DateTime(year, month));
   }
 
-  /// What the money was for, e.g. "Trip payment - November 2026 (12 trips)".
+  /// What the money was for, e.g. "Trip payment - November 2026".
   static String purpose(SalaryPaymentEntity p) {
     final kind = p.isTripSettlement ? 'Trip payment' : 'Salary';
-    final trips = p.tripCount != null ? ' (${p.tripCount} trips)' : '';
-    return '$kind - ${monthLabel(p)}$trips';
+    return '$kind - ${monthLabel(p)}';
   }
+
+  /// The number of trips typed for an external driver's month, as its own
+  /// receipt line; null when none was entered.
+  static String? tripsLabel(SalaryPaymentEntity p) {
+    final n = p.tripCount;
+    if (!p.isTripSettlement || n == null || n <= 0) return null;
+    return '$n';
+  }
+
+  /// External drivers' receipts leave out how the money was sent.
+  static bool showPaidVia(SalaryPaymentEntity p) => !p.isTripSettlement;
 
   static String paidOn(SalaryPaymentEntity p) =>
       _date.format(p.paidAt ?? p.createdAt);
@@ -112,21 +126,29 @@ class PaymentReceiptService {
   /// The receipt as a WhatsApp message (`*bold*` is WhatsApp formatting).
   static String whatsAppText(SalaryPaymentEntity p) {
     final buf = StringBuffer()
-      ..writeln('*$companyName - Payment Receipt*')
+      ..writeln(
+        showCompanyDetails
+            ? '*$companyName - Payment Receipt*'
+            : '*Payment Receipt*',
+      )
       ..writeln('Receipt No: ${receiptNumber(p)}')
       ..writeln('Date: ${paidOn(p)}')
       ..writeln()
       ..writeln('Paid to: ${p.employeeName}')
-      ..writeln('For: ${purpose(p)}')
-      ..writeln();
+      ..writeln('For: ${purpose(p)}');
+    final trips = tripsLabel(p);
+    if (trips != null) buf.writeln('No. of trips: $trips');
+    buf.writeln();
     for (final l in lines(p)) {
       buf.writeln(
         '${l.label}: ${l.isDeduction ? '- ' : ''}${money(l.amount, p.currency)}',
       );
     }
+    buf.writeln('*Net paid: ${money(p.netAmount, p.currency)}*');
+    if (showPaidVia(p)) {
+      buf.writeln('Paid via: ${methodLabel(p.paymentMethod)}');
+    }
     buf
-      ..writeln('*Net paid: ${money(p.netAmount, p.currency)}*')
-      ..writeln('Paid via: ${methodLabel(p.paymentMethod)}')
       ..writeln()
       ..write('Thank you.');
     return buf.toString();
@@ -246,7 +268,9 @@ class PaymentReceiptService {
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Expanded(
-                  child: pw.Column(
+                  child: !showCompanyDetails
+                      ? pw.SizedBox()
+                      : pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       pw.Text(
@@ -290,8 +314,10 @@ class PaymentReceiptService {
             infoRow('Paid to', p.employeeName),
             if ((phone ?? '').trim().isNotEmpty) infoRow('Phone', phone!),
             infoRow('For', purpose(p)),
+            if (tripsLabel(p) != null) infoRow('No. of trips', tripsLabel(p)!),
             infoRow('Date paid', paidOn(p)),
-            infoRow('Paid via', methodLabel(p.paymentMethod)),
+            if (showPaidVia(p))
+              infoRow('Paid via', methodLabel(p.paymentMethod)),
             pw.SizedBox(height: 16),
             ...lines(p).map(amountRow),
             pw.Container(
