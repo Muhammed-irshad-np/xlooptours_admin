@@ -123,8 +123,16 @@ class PaymentReceiptService {
     return '$cc$digits';
   }
 
+  /// [note] trimmed, or null when there is nothing to print.
+  static String? cleanNote(String? note) {
+    final t = (note ?? '').trim();
+    return t.isEmpty ? null : t;
+  }
+
   /// The receipt as a WhatsApp message (`*bold*` is WhatsApp formatting).
-  static String whatsAppText(SalaryPaymentEntity p) {
+  /// [note] is a free-text message typed when sharing, printed under the
+  /// amounts.
+  static String whatsAppText(SalaryPaymentEntity p, {String? note}) {
     final buf = StringBuffer()
       ..writeln(
         showCompanyDetails
@@ -147,6 +155,12 @@ class PaymentReceiptService {
     buf.writeln('*Net paid: ${money(p.netAmount, p.currency)}*');
     if (showPaidVia(p)) {
       buf.writeln('Paid via: ${methodLabel(p.paymentMethod)}');
+    }
+    final cleaned = cleanNote(note);
+    if (cleaned != null) {
+      buf
+        ..writeln()
+        ..writeln('*Note:* $cleaned');
     }
     buf
       ..writeln()
@@ -191,11 +205,13 @@ class PaymentReceiptService {
     return out.trim();
   }
 
-  /// One-page A5 receipt.
+  /// One-page A5 receipt. [note] is printed in a box under the net amount.
   static Future<Uint8List> buildPdf(
     SalaryPaymentEntity p, {
     String? phone,
+    String? note,
   }) async {
+    final cleanedNote = cleanNote(note);
     const brand = PdfColor.fromInt(0xFF4F46E5);
     const muted = PdfColor.fromInt(0xFF6B7280);
     const line = PdfColor.fromInt(0xFFE5E7EB);
@@ -351,6 +367,36 @@ class PaymentReceiptService {
                 ],
               ),
             ),
+            if (cleanedNote != null) ...[
+              pw.SizedBox(height: 12),
+              pw.Container(
+                width: double.infinity,
+                padding: const pw.EdgeInsets.all(10),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: line, width: 0.8),
+                  borderRadius:
+                      const pw.BorderRadius.all(pw.Radius.circular(6)),
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'NOTE',
+                      style: pw.TextStyle(
+                        fontSize: 8,
+                        fontWeight: pw.FontWeight.bold,
+                        color: muted,
+                      ),
+                    ),
+                    pw.SizedBox(height: 3),
+                    pw.Text(
+                      safe(cleanedNote),
+                      style: const pw.TextStyle(fontSize: 9.5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if ((p.paidBy ?? '').trim().isNotEmpty) ...[
               pw.SizedBox(height: 10),
               pw.Text(

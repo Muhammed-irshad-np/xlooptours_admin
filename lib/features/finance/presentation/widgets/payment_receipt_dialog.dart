@@ -45,6 +45,8 @@ class _PaymentReceiptDialog extends StatefulWidget {
 
 class _PaymentReceiptDialogState extends State<_PaymentReceiptDialog> {
   late final TextEditingController _phoneCtrl;
+  /// Optional message added to the receipt when it is sent. Not saved.
+  final _noteCtrl = TextEditingController();
   bool _busy = false;
 
   SalaryPaymentEntity get _p => widget.payment;
@@ -60,6 +62,7 @@ class _PaymentReceiptDialogState extends State<_PaymentReceiptDialog> {
   @override
   void dispose() {
     _phoneCtrl.dispose();
+    _noteCtrl.dispose();
     super.dispose();
   }
 
@@ -74,7 +77,9 @@ class _PaymentReceiptDialogState extends State<_PaymentReceiptDialog> {
 
   Future<void> _sendWhatsApp() async {
     final number = PaymentReceiptService.whatsAppNumber(null, _phoneCtrl.text);
-    final text = Uri.encodeComponent(PaymentReceiptService.whatsAppText(_p));
+    final text = Uri.encodeComponent(
+      PaymentReceiptService.whatsAppText(_p, note: _noteCtrl.text),
+    );
     final uri = Uri.parse('https://wa.me/$number?text=$text');
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok) _snack('Could not open WhatsApp.', FinDT.danger);
@@ -83,8 +88,11 @@ class _PaymentReceiptDialogState extends State<_PaymentReceiptDialog> {
   Future<void> _sharePdf({required bool download}) async {
     setState(() => _busy = true);
     try {
-      final bytes =
-          await PaymentReceiptService.buildPdf(_p, phone: _phoneForReceipt);
+      final bytes = await PaymentReceiptService.buildPdf(
+        _p,
+        phone: _phoneForReceipt,
+        note: _noteCtrl.text,
+      );
       final name = PaymentReceiptService.fileName(_p);
       if (download) {
         await saveFileBytes(
@@ -122,7 +130,7 @@ class _PaymentReceiptDialogState extends State<_PaymentReceiptDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(height: 8.h),
-              _ReceiptPreview(payment: _p),
+              _ReceiptPreview(payment: _p, note: _noteCtrl.text),
               SizedBox(height: 16.h),
               Text(
                 'Driver\'s WhatsApp number',
@@ -144,6 +152,35 @@ class _PaymentReceiptDialogState extends State<_PaymentReceiptDialog> {
                       ? 'No number on file — WhatsApp will ask who to send to.'
                       : null,
                   prefixIcon: Icon(Icons.phone_outlined, size: 18.sp),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10.r),
+                  ),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              SizedBox(height: 14.h),
+              Text(
+                'Note (optional)',
+                style: GoogleFonts.inter(
+                  fontSize: 11.sp,
+                  fontWeight: FontWeight.w600,
+                  color: FinDT.textSecondary,
+                ),
+              ),
+              SizedBox(height: 6.h),
+              TextField(
+                controller: _noteCtrl,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 300,
+                textCapitalization: TextCapitalization.sentences,
+                style: GoogleFonts.inter(fontSize: 13.sp),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: 'e.g. Includes 2 airport trips from last month',
+                  helperText:
+                      'Shown on the receipt, the PDF and the WhatsApp message.',
+                  prefixIcon: Icon(Icons.sticky_note_2_outlined, size: 18.sp),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10.r),
                   ),
@@ -188,8 +225,9 @@ class _PaymentReceiptDialogState extends State<_PaymentReceiptDialog> {
 /// On-screen copy of the receipt, so the user sees what the driver will get.
 class _ReceiptPreview extends StatelessWidget {
   final SalaryPaymentEntity payment;
+  final String? note;
 
-  const _ReceiptPreview({required this.payment});
+  const _ReceiptPreview({required this.payment, this.note});
 
   @override
   Widget build(BuildContext context) {
@@ -298,6 +336,17 @@ class _ReceiptPreview extends StatelessWidget {
               ),
             ],
           ),
+          if (PaymentReceiptService.cleanNote(note) != null) ...[
+            SizedBox(height: 10.h),
+            Text(
+              'Note: ${PaymentReceiptService.cleanNote(note)}',
+              style: GoogleFonts.inter(
+                fontSize: 11.sp,
+                fontStyle: FontStyle.italic,
+                color: FinDT.textPrimary,
+              ),
+            ),
+          ],
         ],
       ),
     );
