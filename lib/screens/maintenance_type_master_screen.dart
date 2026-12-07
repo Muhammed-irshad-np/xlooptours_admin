@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:uuid/uuid.dart';
 import 'package:provider/provider.dart';
 
+import '../features/vehicle/domain/entities/maintenance_service_type.dart';
 import '../features/vehicle/domain/entities/maintenance_type_entity.dart';
 import '../features/vehicle/presentation/providers/vehicle_provider.dart';
 import '../core/widgets/modern_app_bar.dart';
@@ -63,15 +64,33 @@ class _MaintenanceTypeMasterScreenState
   void _showAddEditDialog({MaintenanceTypeEntity? type}) {
     showDialog(
       context: context,
-      builder: (context) => _AddEditMaintenanceTypeDialog(
+      builder: (dialogContext) => _AddEditMaintenanceTypeDialog(
         type: type,
+        otherTypeNames: _types.value
+            .where((t) => t.id != type?.id)
+            .map((t) => t.name)
+            .toList(),
         onSave: (newType) async {
-          if (type == null) {
-            await context.read<VehicleProvider>().addMaintenanceType(newType);
-          } else {
-            await context.read<VehicleProvider>().updateMaintenanceType(
-              newType,
-            );
+          final provider = context.read<VehicleProvider>();
+          try {
+            if (type == null) {
+              await provider.addMaintenanceType(newType);
+            } else {
+              await provider.updateMaintenanceType(newType);
+              if (mounted && type.name.trim() != newType.name.trim()) {
+                AppSnackBar.showSuccess(
+                  context,
+                  'Renamed to ${newType.name}. Its maintenance records and alerts were moved over.',
+                );
+              }
+            }
+          } catch (e) {
+            if (mounted) {
+              AppSnackBar.showError(
+                context,
+                'Could not save maintenance type: ${e is StateError ? e.message : e}',
+              );
+            }
           }
           _loadTypes();
         },
@@ -194,9 +213,16 @@ class _MaintenanceTypeMasterScreenState
 
 class _AddEditMaintenanceTypeDialog extends StatefulWidget {
   final MaintenanceTypeEntity? type;
+
+  /// Names of the other maintenance types, to refuse a duplicate name
+  final List<String> otherTypeNames;
   final Function(MaintenanceTypeEntity) onSave;
 
-  const _AddEditMaintenanceTypeDialog({this.type, required this.onSave});
+  const _AddEditMaintenanceTypeDialog({
+    this.type,
+    this.otherTypeNames = const [],
+    required this.onSave,
+  });
 
   @override
   State<_AddEditMaintenanceTypeDialog> createState() =>
@@ -254,6 +280,12 @@ class _AddEditMaintenanceTypeDialogState
             label: 'Name',
             value: _nameController.text.trim(),
           ),
+          if (widget.type != null &&
+              widget.type!.name.trim() != _nameController.text.trim())
+            ConfirmDetailEntry(
+              label: 'Renamed From',
+              value: widget.type!.name,
+            ),
           ConfirmDetailEntry(
             label: 'Trigger Type',
             value: isOdometer
@@ -304,6 +336,7 @@ class _AddEditMaintenanceTypeDialogState
           : null,
     );
 
+    if (!mounted) return;
     widget.onSave(newType);
     Navigator.pop(context);
   }
@@ -340,7 +373,13 @@ class _AddEditMaintenanceTypeDialogState
                   labelText: 'Maintenance Name (e.g. Engine Oil Change)',
                   border: OutlineInputBorder(),
                 ),
-                validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return 'Required';
+                  final taken = widget.otherTypeNames.any(
+                    (n) => MaintenanceServiceType.matches(n, v),
+                  );
+                  return taken ? 'A maintenance type with this name already exists' : null;
+                },
               ),
               const SizedBox(height: 20),
               // --- Trigger Type Selection ---
