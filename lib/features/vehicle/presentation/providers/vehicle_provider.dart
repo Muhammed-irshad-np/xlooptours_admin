@@ -529,6 +529,8 @@ class VehicleProvider extends ChangeNotifier {
     try {
       await updateMaintenanceTypeUseCase(type);
       await fetchAllMaintenanceTypes();
+      // A rename also renames the vehicles' records of this type
+      await fetchAllVehicles();
     } catch (e) {
       _errorMessage = 'Failed to update maintenance type: \$e';
       debugPrint(_errorMessage);
