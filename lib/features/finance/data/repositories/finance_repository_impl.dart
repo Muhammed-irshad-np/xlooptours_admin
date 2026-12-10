@@ -329,19 +329,114 @@ class FinanceRepositoryImpl implements FinanceRepository {
   }
 
   @override
-  Future<CashAdvanceEntity> writeOffCashAdvance({
+  Future<CashAdvanceEntity> requestCashAdvance(CashAdvanceEntity advance) =>
+      remoteDataSource.requestCashAdvance(
+        advance: CashAdvanceModel.fromEntity(advance),
+      );
+
+  @override
+  Future<CashAdvanceEntity> approveCashAdvance({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+    bool actorIsAdmin = false,
+  }) =>
+      remoteDataSource.approveCashAdvance(
+        advanceId: advanceId,
+        actorName: actorName,
+        actorUserId: actorUserId,
+        actorEmployeeId: actorEmployeeId,
+        actorIsAdmin: actorIsAdmin,
+      );
+
+  @override
+  Future<CashAdvanceEntity> rejectCashAdvance({
     required String advanceId,
     required String reason,
     required String actorName,
     required String actorUserId,
-  }) {
-    return remoteDataSource.writeOffCashAdvance(
-      advanceId: advanceId,
-      reason: reason,
-      actorName: actorName,
-      actorUserId: actorUserId,
-    );
-  }
+  }) =>
+      remoteDataSource.rejectCashAdvance(
+        advanceId: advanceId,
+        reason: reason,
+        actorName: actorName,
+        actorUserId: actorUserId,
+      );
+
+  @override
+  Future<CashAdvanceEntity> cancelCashAdvance({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) =>
+      remoteDataSource.cancelCashAdvance(
+        advanceId: advanceId,
+        reason: reason,
+        actorName: actorName,
+        actorUserId: actorUserId,
+      );
+
+  @override
+  Future<CashAdvanceEntity> issueApprovedCashAdvance({
+    required String advanceId,
+    required String fundAccountId,
+    String? paymentMethod,
+    required DateTime issuedAt,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+  }) =>
+      remoteDataSource.issueApprovedCashAdvance(
+        advanceId: advanceId,
+        fundAccountId: fundAccountId,
+        paymentMethod: paymentMethod,
+        issuedAt: issuedAt,
+        actorName: actorName,
+        actorUserId: actorUserId,
+        actorEmployeeId: actorEmployeeId,
+      );
+
+  @override
+  Future<CashAdvanceEntity> requestAdvanceWriteOff({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) =>
+      remoteDataSource.requestAdvanceWriteOff(
+        advanceId: advanceId,
+        reason: reason,
+        actorName: actorName,
+        actorUserId: actorUserId,
+      );
+
+  @override
+  Future<CashAdvanceEntity> approveAdvanceWriteOff({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+  }) =>
+      remoteDataSource.approveAdvanceWriteOff(
+        advanceId: advanceId,
+        actorName: actorName,
+        actorUserId: actorUserId,
+      );
+
+  @override
+  Future<CashAdvanceEntity> rejectAdvanceWriteOff({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) =>
+      remoteDataSource.rejectAdvanceWriteOff(
+        advanceId: advanceId,
+        reason: reason,
+        actorName: actorName,
+        actorUserId: actorUserId,
+      );
 
   @override
   Future<List<SalaryStructureEntity>> getSalaryStructures() async {

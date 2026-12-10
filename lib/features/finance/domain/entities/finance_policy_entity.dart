@@ -79,8 +79,31 @@ class FinancePolicyEntity extends Equatable {
   /// Who can manage master data (categories, types, policies).
   final WorkflowPermissionConfig masterDataManagement;
 
-  /// Who can issue/settle cash advances.
+  /// Who can request, issue (hand over the cash) and settle cash advances.
   final WorkflowPermissionConfig cashAdvanceManagement;
+
+  // ─── Cash Advance Approval ──────────────────────────────────
+
+  /// Who can approve or reject advance requests. Nobody approves an advance
+  /// they requested or one paid to themselves.
+  final WorkflowPermissionConfig advanceApproval;
+
+  /// Advances above this (SAR) need an Admin to approve. 0 = off.
+  final double advanceAdminApprovalAbove;
+
+  /// Internal employees: blocked when what they owe (incl. pending requests
+  /// and this advance) would go above this (SAR). 0 = no limit.
+  final double advanceInternalMaxOwed;
+
+  /// External employees: the approver is warned above this (SAR). 0 = off.
+  final double advanceExternalWarnOwed;
+
+  /// External employees: blocked above this (SAR). 0 = no limit.
+  final double advanceExternalMaxOwed;
+
+  /// An approved advance not issued within this many days is cancelled.
+  /// 0 = never expires.
+  final int advanceApprovalExpiryDays;
 
   /// Who finalizes salaries: puts people on the payroll, sets the monthly
   /// amounts (salary, allowances, leave, deductions, advance recovery), picks
@@ -169,8 +192,16 @@ class FinancePolicyEntity extends Equatable {
       allowedRoles: ['admin', 'super_admin'],
     ),
     this.cashAdvanceManagement = const WorkflowPermissionConfig(
-      allowedRoles: ['finance', 'admin', 'super_admin'],
+      allowedRoles: ['coordinator', 'finance', 'admin', 'super_admin'],
     ),
+    this.advanceApproval = const WorkflowPermissionConfig(
+      allowedRoles: ['manager', 'finance', 'admin', 'super_admin'],
+    ),
+    this.advanceAdminApprovalAbove = 0,
+    this.advanceInternalMaxOwed = 500,
+    this.advanceExternalWarnOwed = 5000,
+    this.advanceExternalMaxOwed = 10000,
+    this.advanceApprovalExpiryDays = 7,
     this.salaryManagement = const WorkflowPermissionConfig(
       allowedRoles: ['finance', 'admin', 'super_admin'],
     ),
@@ -201,6 +232,23 @@ class FinancePolicyEntity extends Equatable {
     if (limit == null) return true;
     return amount <= limit + 1e-9;
   }
+
+  /// The (block, warn) limits on what an employee may owe in advances, for
+  /// their employment type ('internal' / 'external'). 0 = off.
+  ({double blockAbove, double warnAbove}) advanceOwedLimits(
+    String employmentType,
+  ) =>
+      employmentType == 'external'
+          ? (
+              blockAbove: advanceExternalMaxOwed,
+              warnAbove: advanceExternalWarnOwed,
+            )
+          : (blockAbove: advanceInternalMaxOwed, warnAbove: 0);
+
+  /// Whether an advance of [amount] needs an Admin to approve it.
+  bool advanceNeedsAdmin(double amount) =>
+      advanceAdminApprovalAbove > 0 &&
+      amount > advanceAdminApprovalAbove + 1e-9;
 
   /// Find the appropriate approval stage for a given amount.
   /// Returns null if multi-level is disabled or no stage matches.
@@ -235,6 +283,12 @@ class FinancePolicyEntity extends Equatable {
     WorkflowPermissionConfig? accountManagement,
     WorkflowPermissionConfig? masterDataManagement,
     WorkflowPermissionConfig? cashAdvanceManagement,
+    WorkflowPermissionConfig? advanceApproval,
+    double? advanceAdminApprovalAbove,
+    double? advanceInternalMaxOwed,
+    double? advanceExternalWarnOwed,
+    double? advanceExternalMaxOwed,
+    int? advanceApprovalExpiryDays,
     WorkflowPermissionConfig? salaryManagement,
     WorkflowPermissionConfig? salaryPayment,
     List<String>? salaryAccountIds,
@@ -265,6 +319,17 @@ class FinancePolicyEntity extends Equatable {
       masterDataManagement: masterDataManagement ?? this.masterDataManagement,
       cashAdvanceManagement:
           cashAdvanceManagement ?? this.cashAdvanceManagement,
+      advanceApproval: advanceApproval ?? this.advanceApproval,
+      advanceAdminApprovalAbove:
+          advanceAdminApprovalAbove ?? this.advanceAdminApprovalAbove,
+      advanceInternalMaxOwed:
+          advanceInternalMaxOwed ?? this.advanceInternalMaxOwed,
+      advanceExternalWarnOwed:
+          advanceExternalWarnOwed ?? this.advanceExternalWarnOwed,
+      advanceExternalMaxOwed:
+          advanceExternalMaxOwed ?? this.advanceExternalMaxOwed,
+      advanceApprovalExpiryDays:
+          advanceApprovalExpiryDays ?? this.advanceApprovalExpiryDays,
       salaryManagement: salaryManagement ?? this.salaryManagement,
       salaryPayment: salaryPayment ?? this.salaryPayment,
       salaryAccountIds: salaryAccountIds ?? this.salaryAccountIds,
@@ -296,6 +361,12 @@ class FinancePolicyEntity extends Equatable {
         'accountManagement': accountManagement.toJson(),
         'masterDataManagement': masterDataManagement.toJson(),
         'cashAdvanceManagement': cashAdvanceManagement.toJson(),
+        'advanceApproval': advanceApproval.toJson(),
+        'advanceAdminApprovalAbove': advanceAdminApprovalAbove,
+        'advanceInternalMaxOwed': advanceInternalMaxOwed,
+        'advanceExternalWarnOwed': advanceExternalWarnOwed,
+        'advanceExternalMaxOwed': advanceExternalMaxOwed,
+        'advanceApprovalExpiryDays': advanceApprovalExpiryDays,
         'salaryManagement': salaryManagement.toJson(),
         'salaryPayment': salaryPayment.toJson(),
         'salaryAccountIds': salaryAccountIds,
@@ -382,6 +453,20 @@ class FinancePolicyEntity extends Equatable {
           ? WorkflowPermissionConfig.fromJson(
               json['cashAdvanceManagement'] as Map<String, dynamic>?)
           : const FinancePolicyEntity().cashAdvanceManagement,
+      advanceApproval: json['advanceApproval'] != null
+          ? WorkflowPermissionConfig.fromJson(
+              json['advanceApproval'] as Map<String, dynamic>?)
+          : const FinancePolicyEntity().advanceApproval,
+      advanceAdminApprovalAbove:
+          (json['advanceAdminApprovalAbove'] as num?)?.toDouble() ?? 0,
+      advanceInternalMaxOwed:
+          (json['advanceInternalMaxOwed'] as num?)?.toDouble() ?? 500,
+      advanceExternalWarnOwed:
+          (json['advanceExternalWarnOwed'] as num?)?.toDouble() ?? 5000,
+      advanceExternalMaxOwed:
+          (json['advanceExternalMaxOwed'] as num?)?.toDouble() ?? 10000,
+      advanceApprovalExpiryDays:
+          (json['advanceApprovalExpiryDays'] as num?)?.toInt() ?? 7,
       salaryManagement: json['salaryManagement'] != null
           ? WorkflowPermissionConfig.fromJson(
               json['salaryManagement'] as Map<String, dynamic>?)
@@ -425,6 +510,12 @@ class FinancePolicyEntity extends Equatable {
         accountManagement,
         masterDataManagement,
         cashAdvanceManagement,
+        advanceApproval,
+        advanceAdminApprovalAbove,
+        advanceInternalMaxOwed,
+        advanceExternalWarnOwed,
+        advanceExternalMaxOwed,
+        advanceApprovalExpiryDays,
         salaryManagement,
         salaryPayment,
         salaryAccountIds,

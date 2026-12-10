@@ -183,6 +183,67 @@ abstract class FinanceRemoteDataSource {
     required String actorUserId,
   });
 
+  // Advance approval workflow: request → approve → issue. No money moves
+  // until [issueApprovedCashAdvance].
+
+  /// Records a request. Fills [CashAdvanceEntity.requestedBy] from the model.
+  Future<CashAdvanceModel> requestCashAdvance({
+    required CashAdvanceModel advance,
+  });
+  Future<CashAdvanceModel> approveCashAdvance({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+    bool actorIsAdmin = false,
+  });
+  Future<CashAdvanceModel> rejectCashAdvance({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  });
+
+  /// Withdraws a request, or an approval nobody collected.
+  Future<CashAdvanceModel> cancelCashAdvance({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  });
+
+  /// The cashier hands over the cash: the money leaves [fundAccountId] now.
+  Future<CashAdvanceModel> issueApprovedCashAdvance({
+    required String advanceId,
+    required String fundAccountId,
+    String? paymentMethod,
+    required DateTime issuedAt,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+  });
+
+  /// Asks an Admin to write off what is left on an open advance.
+  Future<CashAdvanceModel> requestAdvanceWriteOff({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  });
+
+  /// An Admin (not the one who asked) writes the advance off.
+  Future<CashAdvanceModel> approveAdvanceWriteOff({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+  });
+  Future<CashAdvanceModel> rejectAdvanceWriteOff({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  });
+
   // Salaries
   Future<List<SalaryStructureModel>> getSalaryStructures();
   Future<SalaryStructureModel> saveSalaryStructure(
@@ -2258,6 +2319,22 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     }
     final list =
         snap.docs.map((d) => CashAdvanceModel.fromJson(d.data())).toList();
+
+    // Approvals nobody collected in time lapse. There is no scheduled job,
+    // so whoever loads the list first after the deadline closes them.
+    if (list.any((a) => a.isAwaitingIssue)) {
+      final days = (await getFinancePolicy()).advanceApprovalExpiryDays;
+      for (var i = 0; i < list.length; i++) {
+        if (!list[i].isApprovalExpired(days)) continue;
+        try {
+          list[i] = await _expireApproval(list[i], days);
+        } catch (_) {
+          // A user who may not write advances still sees the list; the
+          // cashier's next load, or the issue check, closes it instead.
+        }
+      }
+    }
+
     list.sort((a, b) => b.issuedAt.compareTo(a.issuedAt));
     return list;
   }
@@ -2319,25 +2396,15 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         date: advance.issuedAt,
       ),
     );
-    final withLedger = CashAdvanceModel(
-      id: advance.id,
-      fundAccountId: advance.fundAccountId,
-      fundAccountName: advance.fundAccountName,
-      employeeId: advance.employeeId,
-      employeeName: advance.employeeName,
-      amount: advance.amount,
-      amountMinor: advance.resolvedAmountMinor,
-      settledAmount: 0,
-      currency: advance.currency,
-      purpose: advance.purpose,
-      status: CashAdvanceStatus.open,
-      issuedBy: advance.issuedBy,
-      issuedByUserId: advance.issuedByUserId,
-      issuedAt: advance.issuedAt,
-      issueLedgerEntryId: tx.id,
-      notes: advance.notes,
-      createdAt: advance.createdAt,
-      paymentMethod: account.isPettyCash ? advance.paymentMethod ?? 'cash' : null,
+    // copyWith keeps the request / approval history of an approved advance.
+    final withLedger = CashAdvanceModel.fromEntity(
+      advance.copyWith(
+        settledAmount: 0,
+        status: CashAdvanceStatus.open,
+        issueLedgerEntryId: tx.id,
+        paymentMethod:
+            account.isPettyCash ? advance.paymentMethod ?? 'cash' : null,
+      ),
     );
     await _advances.doc(advance.id).set(withLedger.toJson());
     await _writeAudit(
@@ -2480,28 +2547,15 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         'RETURNED ${settleAmountMajor.toStringAsFixed(2)} ${advance.currency} '
             'to $returnAccountName by $actorName',
     ].join('\n');
-    final updated = CashAdvanceModel(
-      id: advance.id,
-      fundAccountId: advance.fundAccountId,
-      fundAccountName: advance.fundAccountName,
-      employeeId: advance.employeeId,
-      employeeName: advance.employeeName,
-      amount: advance.amount,
-      amountMinor: advance.amountMinor,
-      settledAmount: newSettled,
-      currency: advance.currency,
-      purpose: advance.purpose,
-      status: fully
-          ? CashAdvanceStatus.settled
-          : CashAdvanceStatus.partiallySettled,
-      issuedBy: advance.issuedBy,
-      issuedByUserId: advance.issuedByUserId,
-      issuedAt: advance.issuedAt,
-      issueLedgerEntryId: advance.issueLedgerEntryId,
-      settledAt: fully ? now : advance.settledAt,
-      notes: note.isEmpty ? null : note,
-      createdAt: advance.createdAt,
-      paymentMethod: advance.paymentMethod,
+    final updated = CashAdvanceModel.fromEntity(
+      advance.copyWith(
+        settledAmount: newSettled,
+        status: fully
+            ? CashAdvanceStatus.settled
+            : CashAdvanceStatus.partiallySettled,
+        settledAt: fully ? now : advance.settledAt,
+        notes: note.isEmpty ? null : note,
+      ),
     );
     final batch = firestore.batch();
     for (final e in spent) {
@@ -2553,26 +2607,12 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
           'by $actorName: $trimmed',
     ].join('\n');
 
-    final updated = CashAdvanceModel(
-      id: advance.id,
-      fundAccountId: advance.fundAccountId,
-      fundAccountName: advance.fundAccountName,
-      employeeId: advance.employeeId,
-      employeeName: advance.employeeName,
-      amount: advance.amount,
-      amountMinor: advance.amountMinor,
-      settledAmount: advance.settledAmount,
-      currency: advance.currency,
-      purpose: advance.purpose,
-      status: CashAdvanceStatus.writtenOff,
-      issuedBy: advance.issuedBy,
-      issuedByUserId: advance.issuedByUserId,
-      issuedAt: advance.issuedAt,
-      issueLedgerEntryId: advance.issueLedgerEntryId,
-      settledAt: DateTime.now(),
-      notes: note,
-      createdAt: advance.createdAt,
-      paymentMethod: advance.paymentMethod,
+    final updated = CashAdvanceModel.fromEntity(
+      advance.copyWith(
+        status: CashAdvanceStatus.writtenOff,
+        settledAt: DateTime.now(),
+        notes: note,
+      ),
     );
 
     // The loss is a real cost, so it lands in the expense list and reports.
@@ -2619,6 +2659,425 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       detail: 'outstanding=$outstanding reason=$trimmed',
     );
     return updated;
+  }
+
+  // ─── Advance approval workflow ──────────────────────────────
+
+  Future<CashAdvanceModel> _loadAdvance(String advanceId) async {
+    final snap = await _advances.doc(advanceId).get();
+    if (!snap.exists || snap.data() == null) {
+      throw StateError('Advance not found');
+    }
+    return CashAdvanceModel.fromJson(snap.data()!);
+  }
+
+  Future<CashAdvanceModel> _saveAdvance(
+    CashAdvanceEntity advance, {
+    required String action,
+    required String actorName,
+    required String actorUserId,
+    String? detail,
+  }) async {
+    final model = CashAdvanceModel.fromEntity(advance);
+    await _advances.doc(model.id).set(_stripNulls(model.toJson()));
+    await _writeAudit(
+      action: action,
+      entityType: 'cash_advance',
+      entityId: model.id,
+      actorUserId: actorUserId,
+      actorName: actorName,
+      detail: detail,
+    );
+    return model;
+  }
+
+  void _requireReason(String reason, String what) {
+    if (reason.trim().isEmpty) {
+      throw ArgumentError('A reason is required to $what');
+    }
+  }
+
+  Future<CashAdvanceModel> _expireApproval(
+    CashAdvanceEntity advance,
+    int days,
+  ) =>
+      _saveAdvance(
+        advance.copyWith(
+          status: CashAdvanceStatus.cancelled,
+          cancelledBy: 'System',
+          cancelledAt: DateTime.now(),
+          cancelReason: 'Not collected within $days days of approval',
+        ),
+        action: 'advance.expire',
+        actorName: 'System',
+        actorUserId: '',
+      );
+
+  /// The employee's employment type ('internal' / 'external'), after checking
+  /// they are still active: inactive staff can't be given company cash.
+  Future<String> _activeEmploymentType(
+    String employeeId,
+    String employeeName,
+  ) async {
+    if (employeeId.isEmpty) return 'internal';
+    final snap = await firestore.collection('employees').doc(employeeId).get();
+    final data = snap.data();
+    if (snap.exists && data != null && data['isActive'] == false) {
+      throw StateError(
+        '$employeeName is inactive and cannot be given an advance',
+      );
+    }
+    return (data?['employmentType'] as String?) ?? 'internal';
+  }
+
+  /// Blocks [amount] when it would take what the employee owes (open
+  /// advances + requests not issued yet) over the policy limit for their
+  /// employment type. The limits are in SAR, so only SAR advances count.
+  Future<void> _assertAdvanceOwedLimit({
+    required CashAdvanceEntity advance,
+    required FinancePolicyEntity policy,
+  }) async {
+    final type =
+        await _activeEmploymentType(advance.employeeId, advance.employeeName);
+    if (advance.currency != 'SAR') return;
+    final limits = policy.advanceOwedLimits(type);
+    if (limits.blockAbove <= 0) return;
+    final snap = await _advances
+        .where('employeeId', isEqualTo: advance.employeeId)
+        .get();
+    final check = AdvanceOwedCheck.compute(
+      advances: snap.docs.map((d) => CashAdvanceModel.fromJson(d.data())),
+      employeeId: advance.employeeId,
+      amount: advance.amount,
+      currency: advance.currency,
+      blockAbove: limits.blockAbove,
+      warnAbove: limits.warnAbove,
+      excludeId: advance.id,
+    );
+    if (check.isBlocked) {
+      final kind = type == 'external' ? 'External' : 'Internal';
+      throw StateError(
+        '${advance.employeeName} would owe '
+        '${check.projected.toStringAsFixed(2)} SAR with this advance. '
+        '$kind employees can owe at most '
+        '${limits.blockAbove.toStringAsFixed(2)} SAR '
+        '(owes ${check.owedNow.toStringAsFixed(2)} now'
+        '${check.pending > 0 ? ', ${check.pending.toStringAsFixed(2)} pending' : ''}).',
+      );
+    }
+  }
+
+  @override
+  Future<CashAdvanceModel> requestCashAdvance({
+    required CashAdvanceModel advance,
+  }) async {
+    if (advance.amount <= 0) {
+      throw ArgumentError('Advance amount must be positive');
+    }
+    if (advance.purpose.trim().isEmpty) {
+      throw ArgumentError('Purpose is required');
+    }
+    final account = await _getFundAccountOrThrow(advance.fundAccountId);
+    if (!account.isActive) {
+      throw StateError('${account.name} is closed');
+    }
+    final policy = await getFinancePolicy();
+    await _assertAdvanceOwedLimit(advance: advance, policy: policy);
+
+    final now = DateTime.now();
+    return _saveAdvance(
+      advance.copyWith(
+        status: CashAdvanceStatus.requested,
+        settledAmount: 0,
+        issuedBy: '',
+        issuedByUserId: null,
+        issueLedgerEntryId: null,
+        settledAt: null,
+        requestedAt: advance.requestedAt ?? now,
+      ),
+      action: 'advance.request',
+      actorName: advance.requestedBy ?? '',
+      actorUserId: advance.requestedByUserId ?? '',
+      detail: '${advance.amount} for ${advance.employeeName}',
+    );
+  }
+
+  @override
+  Future<CashAdvanceModel> approveCashAdvance({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+    bool actorIsAdmin = false,
+  }) async {
+    final advance = await _loadAdvance(advanceId);
+    if (!advance.isAwaitingApproval) {
+      throw StateError(
+        'This advance is ${advance.status.displayName.toLowerCase()}, '
+        'not waiting for approval',
+      );
+    }
+    if ((advance.requestedByUserId ?? '').isNotEmpty &&
+        advance.requestedByUserId == actorUserId) {
+      throw StateError(
+        'You requested this advance, so someone else must approve it',
+      );
+    }
+    if ((actorEmployeeId ?? '').isNotEmpty &&
+        actorEmployeeId == advance.employeeId) {
+      throw StateError(
+        'This advance is for you, so someone else must approve it',
+      );
+    }
+    final policy = await getFinancePolicy();
+    if (policy.advanceNeedsAdmin(advance.amount) && !actorIsAdmin) {
+      throw StateError(
+        'Advances above '
+        '${policy.advanceAdminApprovalAbove.toStringAsFixed(2)} SAR '
+        'need an Admin to approve',
+      );
+    }
+    await _assertAdvanceOwedLimit(advance: advance, policy: policy);
+
+    return _saveAdvance(
+      advance.copyWith(
+        status: CashAdvanceStatus.approved,
+        approvedBy: actorName,
+        approvedByUserId: actorUserId,
+        approvedAt: DateTime.now(),
+      ),
+      action: 'advance.approve',
+      actorName: actorName,
+      actorUserId: actorUserId,
+      detail: '${advance.amount} for ${advance.employeeName}',
+    );
+  }
+
+  @override
+  Future<CashAdvanceModel> rejectCashAdvance({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) async {
+    _requireReason(reason, 'reject an advance');
+    final advance = await _loadAdvance(advanceId);
+    if (!advance.isAwaitingApproval) {
+      throw StateError(
+        'Only advances waiting for approval can be rejected',
+      );
+    }
+    return _saveAdvance(
+      advance.copyWith(
+        status: CashAdvanceStatus.rejected,
+        rejectedBy: actorName,
+        rejectedByUserId: actorUserId,
+        rejectedAt: DateTime.now(),
+        rejectionReason: reason.trim(),
+      ),
+      action: 'advance.reject',
+      actorName: actorName,
+      actorUserId: actorUserId,
+      detail: reason.trim(),
+    );
+  }
+
+  @override
+  Future<CashAdvanceModel> cancelCashAdvance({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) async {
+    _requireReason(reason, 'cancel an advance');
+    final advance = await _loadAdvance(advanceId);
+    if (!advance.status.isInWorkflow) {
+      throw StateError(
+        'Only advances not issued yet can be cancelled',
+      );
+    }
+    return _saveAdvance(
+      advance.copyWith(
+        status: CashAdvanceStatus.cancelled,
+        cancelledBy: actorName,
+        cancelledByUserId: actorUserId,
+        cancelledAt: DateTime.now(),
+        cancelReason: reason.trim(),
+      ),
+      action: 'advance.cancel',
+      actorName: actorName,
+      actorUserId: actorUserId,
+      detail: reason.trim(),
+    );
+  }
+
+  @override
+  Future<CashAdvanceModel> issueApprovedCashAdvance({
+    required String advanceId,
+    required String fundAccountId,
+    String? paymentMethod,
+    required DateTime issuedAt,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+  }) async {
+    final advance = await _loadAdvance(advanceId);
+    if (!advance.isAwaitingIssue) {
+      throw StateError(
+        advance.isAwaitingApproval
+            ? 'This advance has not been approved yet'
+            : 'This advance is ${advance.status.displayName.toLowerCase()}, '
+                'not waiting to be issued',
+      );
+    }
+    final policy = await getFinancePolicy();
+    final days = policy.advanceApprovalExpiryDays;
+    if (advance.isApprovalExpired(days)) {
+      await _expireApproval(advance, days);
+      throw StateError(
+        'This approval expired: it was not collected within $days days. '
+        'Request the advance again.',
+      );
+    }
+    if ((actorEmployeeId ?? '').isNotEmpty &&
+        actorEmployeeId == advance.employeeId) {
+      throw StateError(
+        'This advance is for you, so someone else must hand over the cash',
+      );
+    }
+    if (advance.approvedAt != null &&
+        DayLockEntity.dayKeyFrom(issuedAt)
+                .compareTo(DayLockEntity.dayKeyFrom(advance.approvedAt!)) <
+            0) {
+      throw StateError('An advance cannot be issued before it was approved');
+    }
+    final account = await _getFundAccountOrThrow(fundAccountId);
+    if (!account.isActive) {
+      throw StateError('${account.name} is closed');
+    }
+    if (account.currency != advance.currency) {
+      throw StateError(
+        '${account.name} holds ${account.currency}, but the advance is in '
+        '${advance.currency}',
+      );
+    }
+    // Other advances may have been issued since this one was approved.
+    await _assertAdvanceOwedLimit(advance: advance, policy: policy);
+
+    return issueCashAdvance(
+      advance: CashAdvanceModel.fromEntity(
+        advance.copyWith(
+          fundAccountId: account.id,
+          fundAccountName: account.name,
+          issuedBy: actorName,
+          issuedByUserId: actorUserId,
+          issuedAt: issuedAt,
+          paymentMethod: account.isPettyCash ? paymentMethod ?? 'cash' : null,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<CashAdvanceModel> requestAdvanceWriteOff({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) async {
+    _requireReason(reason, 'write off an advance');
+    final advance = await _loadAdvance(advanceId);
+    if (!advance.isOpen) {
+      throw StateError('Only open advances can be written off');
+    }
+    if (advance.outstanding <= 1e-9) {
+      throw StateError('Nothing left to write off');
+    }
+    if (advance.hasPendingWriteOff) {
+      throw StateError('A write-off is already waiting for an Admin');
+    }
+    return _saveAdvance(
+      advance.copyWith(
+        writeOffRequestedBy: actorName,
+        writeOffRequestedByUserId: actorUserId,
+        writeOffRequestedAt: DateTime.now(),
+        writeOffReason: reason.trim(),
+      ),
+      action: 'advance.write_off_request',
+      actorName: actorName,
+      actorUserId: actorUserId,
+      detail: 'outstanding=${advance.outstanding} reason=${reason.trim()}',
+    );
+  }
+
+  @override
+  Future<CashAdvanceModel> approveAdvanceWriteOff({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+  }) async {
+    final advance = await _loadAdvance(advanceId);
+    if (!advance.hasPendingWriteOff) {
+      throw StateError('No write-off is waiting on this advance');
+    }
+    if ((advance.writeOffRequestedByUserId ?? '').isNotEmpty &&
+        advance.writeOffRequestedByUserId == actorUserId) {
+      throw StateError(
+        'You asked for this write-off, so another Admin must approve it',
+      );
+    }
+    return writeOffCashAdvance(
+      advanceId: advanceId,
+      reason: '${advance.writeOffReason ?? ''} '
+          '(requested by ${advance.writeOffRequestedBy ?? 'unknown'})',
+      actorName: actorName,
+      actorUserId: actorUserId,
+    );
+  }
+
+  @override
+  Future<CashAdvanceModel> rejectAdvanceWriteOff({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) async {
+    _requireReason(reason, 'reject a write-off');
+    final advance = await _loadAdvance(advanceId);
+    if (!advance.hasPendingWriteOff) {
+      throw StateError('No write-off is waiting on this advance');
+    }
+    final note = [
+      if (advance.notes != null && advance.notes!.isNotEmpty) advance.notes,
+      'WRITE-OFF REJECTED by $actorName: ${reason.trim()} '
+          '(asked by ${advance.writeOffRequestedBy ?? 'unknown'}: '
+          '${advance.writeOffReason ?? ''})',
+    ].join('\n');
+    // update, not set: the cleared fields must be deleted from the document.
+    await _advances.doc(advanceId).update({
+      'notes': note,
+      'writeOffRequestedBy': FieldValue.delete(),
+      'writeOffRequestedByUserId': FieldValue.delete(),
+      'writeOffRequestedAt': FieldValue.delete(),
+      'writeOffReason': FieldValue.delete(),
+    });
+    await _writeAudit(
+      action: 'advance.write_off_reject',
+      entityType: 'cash_advance',
+      entityId: advanceId,
+      actorUserId: actorUserId,
+      actorName: actorName,
+      detail: reason.trim(),
+    );
+    return CashAdvanceModel.fromEntity(
+      advance.copyWith(
+        notes: note,
+        writeOffRequestedBy: null,
+        writeOffRequestedByUserId: null,
+        writeOffRequestedAt: null,
+        writeOffReason: null,
+      ),
+    );
   }
 
   // ─── Salaries ───────────────────────────────────────────────

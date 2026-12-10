@@ -77,7 +77,7 @@ class FinanceExportService {
     final buf = StringBuffer();
     buf.writeln(
       'id,issuedAt,status,employeeName,amount,settledAmount,outstanding,'
-      'currency,fundAccountName,purpose,issuedBy,notes',
+      'currency,fundAccountName,purpose,requestedBy,approvedBy,issuedBy,notes',
     );
     for (final a in advances) {
       buf.writeln([
@@ -91,6 +91,8 @@ class FinanceExportService {
         a.currency,
         _csvEscape(a.fundAccountName),
         _csvEscape(a.purpose),
+        _csvEscape(a.requestedBy),
+        _csvEscape(a.approvedBy),
         _csvEscape(a.issuedBy),
         _csvEscape(a.notes),
       ].join(','));
