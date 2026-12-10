@@ -271,7 +271,62 @@ class FakeFinanceRepository implements FinanceRepository {
   }) async => throw UnimplementedError();
 
   @override
-  Future<CashAdvanceEntity> writeOffCashAdvance({
+  Future<CashAdvanceEntity> requestCashAdvance(CashAdvanceEntity advance) async =>
+      advance;
+
+  @override
+  Future<CashAdvanceEntity> approveCashAdvance({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+    bool actorIsAdmin = false,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<CashAdvanceEntity> rejectCashAdvance({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<CashAdvanceEntity> cancelCashAdvance({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<CashAdvanceEntity> issueApprovedCashAdvance({
+    required String advanceId,
+    required String fundAccountId,
+    String? paymentMethod,
+    required DateTime issuedAt,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<CashAdvanceEntity> requestAdvanceWriteOff({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<CashAdvanceEntity> approveAdvanceWriteOff({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<CashAdvanceEntity> rejectAdvanceWriteOff({
     required String advanceId,
     required String reason,
     required String actorName,

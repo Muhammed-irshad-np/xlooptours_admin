@@ -695,7 +695,7 @@ Future<void> init() async {
       getCashAdvancesUseCase: sl(),
       issueCashAdvanceUseCase: sl(),
       settleCashAdvanceUseCase: sl(),
-      writeOffCashAdvanceUseCase: sl(),
+      workflowUseCase: sl(),
     ),
   );
   sl.registerFactory(
@@ -743,7 +743,7 @@ Future<void> init() async {
   sl.registerLazySingleton(() => GetCashAdvancesUseCase(sl()));
   sl.registerLazySingleton(() => IssueCashAdvanceUseCase(sl()));
   sl.registerLazySingleton(() => SettleCashAdvanceUseCase(sl()));
-  sl.registerLazySingleton(() => WriteOffCashAdvanceUseCase(sl()));
+  sl.registerLazySingleton(() => CashAdvanceWorkflowUseCase(sl()));
 
   // UseCases - Salaries
   sl.registerLazySingleton(() => GetSalaryStructuresUseCase(sl()));

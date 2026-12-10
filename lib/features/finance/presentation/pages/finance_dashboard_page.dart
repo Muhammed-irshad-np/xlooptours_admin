@@ -23,6 +23,8 @@ import 'salaries_page.dart';
 import 'finance_master_data_page.dart';
 import 'finance_reports_page.dart';
 import '../../domain/entities/expense_entity.dart';
+import '../../domain/entities/finance_policy_entity.dart';
+import '../../domain/services/finance_permission_service.dart';
 import '../../domain/entities/fund_account_entity.dart';
 
 // ── Design tokens for Finance module ─────────────────────────────────────────
@@ -151,6 +153,28 @@ class _FinanceDashboardPageState extends State<FinanceDashboardPage>
     ].join('|'));
 
     final tabs = FinanceTab.visibleTo(isAdmin: isAdmin);
+
+    // Advances waiting on this user: requests to approve, approved ones to
+    // hand over.
+    final policy = context.select<FinanceProvider, FinancePolicyEntity>(
+      (p) => p.policy,
+    );
+    final authUser = context.read<AuthProvider>().user;
+    final advancesWaiting = context.select<CashAdvanceProvider, int>(
+      (p) =>
+          (FinancePermissionService.canApproveAdvances(
+                user: authUser,
+                policy: policy,
+              )
+              ? p.pendingApprovalCount
+              : 0) +
+          (FinancePermissionService.canManageCashAdvances(
+                user: authUser,
+                policy: policy,
+              )
+              ? p.awaitingIssueCount
+              : 0),
+    );
     // A tab the user can no longer see (e.g. after a role change) falls
     // back to Overview.
     final selectedTab =
@@ -180,6 +204,7 @@ class _FinanceDashboardPageState extends State<FinanceDashboardPage>
                   padding: EdgeInsets.fromLTRB(28.w, 20.h, 28.w, 0),
                   child: FinanceNavTabs(
                     tabs: tabs,
+                    badges: {FinanceTab.advances: advancesWaiting},
                     selected: selectedTab,
                     onChanged: (tab) {
                       setState(() => _selectedTab = tab);

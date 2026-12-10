@@ -34,11 +34,16 @@ class FinanceNavTabs extends StatelessWidget {
   final FinanceTab selected;
   final ValueChanged<FinanceTab> onChanged;
 
+  /// A count shown on a tab, e.g. advances waiting on this user. Zero or
+  /// missing = no badge.
+  final Map<FinanceTab, int> badges;
+
   const FinanceNavTabs({
     super.key,
     required this.tabs,
     required this.selected,
     required this.onChanged,
+    this.badges = const {},
   });
 
   @override
@@ -103,6 +108,27 @@ class FinanceNavTabs extends StatelessWidget {
                               : const Color(0xFF6B7280),
                         ),
                       ),
+                      if ((badges[tab] ?? 0) > 0) ...[
+                        SizedBox(width: 6.w),
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 6.w,
+                            vertical: 1.h,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF7C3AED),
+                            borderRadius: BorderRadius.circular(10.r),
+                          ),
+                          child: Text(
+                            '${badges[tab]}',
+                            style: GoogleFonts.inter(
+                              fontSize: 10.sp,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

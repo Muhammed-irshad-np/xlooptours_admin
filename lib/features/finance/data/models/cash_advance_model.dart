@@ -21,6 +21,24 @@ class CashAdvanceModel extends CashAdvanceEntity {
     super.notes,
     required super.createdAt,
     super.paymentMethod,
+    super.requestedBy,
+    super.requestedByUserId,
+    super.requestedAt,
+    super.approvedBy,
+    super.approvedByUserId,
+    super.approvedAt,
+    super.rejectedBy,
+    super.rejectedByUserId,
+    super.rejectedAt,
+    super.rejectionReason,
+    super.cancelledBy,
+    super.cancelledByUserId,
+    super.cancelledAt,
+    super.cancelReason,
+    super.writeOffRequestedBy,
+    super.writeOffRequestedByUserId,
+    super.writeOffRequestedAt,
+    super.writeOffReason,
   });
 
   Map<String, dynamic> toJson() => {
@@ -43,7 +61,28 @@ class CashAdvanceModel extends CashAdvanceEntity {
         'notes': notes,
         'createdAt': createdAt.toIso8601String(),
         'paymentMethod': paymentMethod,
+        'requestedBy': requestedBy,
+        'requestedByUserId': requestedByUserId,
+        'requestedAt': requestedAt?.toIso8601String(),
+        'approvedBy': approvedBy,
+        'approvedByUserId': approvedByUserId,
+        'approvedAt': approvedAt?.toIso8601String(),
+        'rejectedBy': rejectedBy,
+        'rejectedByUserId': rejectedByUserId,
+        'rejectedAt': rejectedAt?.toIso8601String(),
+        'rejectionReason': rejectionReason,
+        'cancelledBy': cancelledBy,
+        'cancelledByUserId': cancelledByUserId,
+        'cancelledAt': cancelledAt?.toIso8601String(),
+        'cancelReason': cancelReason,
+        'writeOffRequestedBy': writeOffRequestedBy,
+        'writeOffRequestedByUserId': writeOffRequestedByUserId,
+        'writeOffRequestedAt': writeOffRequestedAt?.toIso8601String(),
+        'writeOffReason': writeOffReason,
       };
+
+  static DateTime? _date(Object? v) =>
+      v is String && v.isNotEmpty ? DateTime.tryParse(v) : null;
 
   factory CashAdvanceModel.fromJson(Map<String, dynamic> json) {
     final amount = (json['amount'] as num?)?.toDouble() ?? 0;
@@ -77,6 +116,24 @@ class CashAdvanceModel extends CashAdvanceEntity {
           ? DateTime.parse(json['createdAt'] as String)
           : DateTime.now(),
       paymentMethod: json['paymentMethod'] as String?,
+      requestedBy: json['requestedBy'] as String?,
+      requestedByUserId: json['requestedByUserId'] as String?,
+      requestedAt: _date(json['requestedAt']),
+      approvedBy: json['approvedBy'] as String?,
+      approvedByUserId: json['approvedByUserId'] as String?,
+      approvedAt: _date(json['approvedAt']),
+      rejectedBy: json['rejectedBy'] as String?,
+      rejectedByUserId: json['rejectedByUserId'] as String?,
+      rejectedAt: _date(json['rejectedAt']),
+      rejectionReason: json['rejectionReason'] as String?,
+      cancelledBy: json['cancelledBy'] as String?,
+      cancelledByUserId: json['cancelledByUserId'] as String?,
+      cancelledAt: _date(json['cancelledAt']),
+      cancelReason: json['cancelReason'] as String?,
+      writeOffRequestedBy: json['writeOffRequestedBy'] as String?,
+      writeOffRequestedByUserId: json['writeOffRequestedByUserId'] as String?,
+      writeOffRequestedAt: _date(json['writeOffRequestedAt']),
+      writeOffReason: json['writeOffReason'] as String?,
     );
   }
 
@@ -100,5 +157,23 @@ class CashAdvanceModel extends CashAdvanceEntity {
         notes: e.notes,
         createdAt: e.createdAt,
         paymentMethod: e.paymentMethod,
+        requestedBy: e.requestedBy,
+        requestedByUserId: e.requestedByUserId,
+        requestedAt: e.requestedAt,
+        approvedBy: e.approvedBy,
+        approvedByUserId: e.approvedByUserId,
+        approvedAt: e.approvedAt,
+        rejectedBy: e.rejectedBy,
+        rejectedByUserId: e.rejectedByUserId,
+        rejectedAt: e.rejectedAt,
+        rejectionReason: e.rejectionReason,
+        cancelledBy: e.cancelledBy,
+        cancelledByUserId: e.cancelledByUserId,
+        cancelledAt: e.cancelledAt,
+        cancelReason: e.cancelReason,
+        writeOffRequestedBy: e.writeOffRequestedBy,
+        writeOffRequestedByUserId: e.writeOffRequestedByUserId,
+        writeOffRequestedAt: e.writeOffRequestedAt,
+        writeOffReason: e.writeOffReason,
       );
 }

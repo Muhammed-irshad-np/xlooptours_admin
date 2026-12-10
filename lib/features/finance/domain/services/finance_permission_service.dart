@@ -1,5 +1,6 @@
 import 'package:xloop_invoice/core/rbac/rbac_manager.dart';
 import 'package:xloop_invoice/features/auth/domain/entities/user_entity.dart';
+import 'package:xloop_invoice/features/finance/domain/entities/cash_advance_entity.dart';
 import 'package:xloop_invoice/features/finance/domain/entities/finance_policy_entity.dart';
 import 'package:xloop_invoice/features/finance/domain/entities/fund_account_entity.dart';
 import 'package:xloop_invoice/features/finance/domain/entities/workflow_permission_config.dart';
@@ -149,12 +150,65 @@ class FinancePermissionService {
     return _check(user, policy.masterDataManagement);
   }
 
-  /// Can [user] issue/settle cash advances?
+  /// Can [user] request, issue (hand over) and settle cash advances?
   static bool canManageCashAdvances({
     required UserEntity? user,
     required FinancePolicyEntity policy,
   }) {
     return _check(user, policy.cashAdvanceManagement);
+  }
+
+  /// Can [user] approve or reject advance requests in general? Use
+  /// [canApproveAdvance] for one particular advance.
+  static bool canApproveAdvances({
+    required UserEntity? user,
+    required FinancePolicyEntity policy,
+  }) {
+    return _check(user, policy.advanceApproval);
+  }
+
+  /// Why [user] may not approve [advance], or null when they may: nobody
+  /// approves an advance they requested or one paid to themselves, and
+  /// amounts above the Admin limit need an Admin.
+  static String? advanceApprovalBlocker({
+    required UserEntity? user,
+    required FinancePolicyEntity policy,
+    required CashAdvanceEntity advance,
+  }) {
+    if (user == null) return 'Not signed in';
+    if (!canApproveAdvances(user: user, policy: policy)) {
+      return 'You are not allowed to approve advances';
+    }
+    if ((advance.requestedByUserId ?? '').isNotEmpty &&
+        advance.requestedByUserId == user.id) {
+      return 'You requested this advance, so someone else must approve it';
+    }
+    if (isAdvanceRecipient(user, advance)) {
+      return 'This advance is for you, so someone else must approve it';
+    }
+    if (policy.advanceNeedsAdmin(advance.amount) && !user.isAdmin) {
+      return 'Advances above '
+          '${policy.advanceAdminApprovalAbove.toStringAsFixed(2)} SAR '
+          'need an Admin';
+    }
+    return null;
+  }
+
+  /// Is [user] the employee [advance] is paid to?
+  static bool isAdvanceRecipient(UserEntity? user, CashAdvanceEntity advance) {
+    final employeeId = user?.employeeId ?? '';
+    return employeeId.isNotEmpty && employeeId == advance.employeeId;
+  }
+
+  /// Can [user] approve the pending write-off on [advance]? Admins only, and
+  /// not the person who asked for it.
+  static bool canApproveAdvanceWriteOff({
+    required UserEntity? user,
+    required CashAdvanceEntity advance,
+  }) {
+    if (user == null || !user.isAdmin) return false;
+    final requester = advance.writeOffRequestedByUserId ?? '';
+    return requester.isEmpty || requester != user.id;
   }
 
   /// Can [user] finalize salaries — manage the payroll, set the month's
@@ -199,6 +253,7 @@ class FinancePermissionService {
       policy.accountManagement,
       policy.masterDataManagement,
       policy.cashAdvanceManagement,
+      policy.advanceApproval,
       policy.salaryManagement,
       policy.salaryPayment,
     ];
