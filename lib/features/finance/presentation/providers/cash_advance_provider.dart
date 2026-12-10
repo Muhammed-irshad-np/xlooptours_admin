@@ -7,13 +7,13 @@ class CashAdvanceProvider with ChangeNotifier {
   final GetCashAdvancesUseCase getCashAdvancesUseCase;
   final IssueCashAdvanceUseCase issueCashAdvanceUseCase;
   final SettleCashAdvanceUseCase settleCashAdvanceUseCase;
-  final WriteOffCashAdvanceUseCase writeOffCashAdvanceUseCase;
+  final CashAdvanceWorkflowUseCase workflowUseCase;
 
   CashAdvanceProvider({
     required this.getCashAdvancesUseCase,
     required this.issueCashAdvanceUseCase,
     required this.settleCashAdvanceUseCase,
-    required this.writeOffCashAdvanceUseCase,
+    required this.workflowUseCase,
   });
 
   List<CashAdvanceEntity> _advances = [];
@@ -23,6 +23,15 @@ class CashAdvanceProvider with ChangeNotifier {
   List<CashAdvanceEntity> get advances => _advances;
   List<CashAdvanceEntity> get openAdvances =>
       _advances.where((a) => a.isOpen).toList();
+
+  /// Requests waiting for someone to approve or reject them.
+  int get pendingApprovalCount =>
+      _advances.where((a) => a.isAwaitingApproval).length;
+
+  /// Approved advances waiting for the cashier to hand over the cash.
+  int get awaitingIssueCount =>
+      _advances.where((a) => a.isAwaitingIssue).length;
+
   bool get isLoading => _isLoading;
   String? get error => _error;
 
@@ -42,18 +51,97 @@ class CashAdvanceProvider with ChangeNotifier {
     }
   }
 
-  Future<void> issue(CashAdvanceEntity advance) async {
+  /// Runs [action], then swaps the returned advance into the list (or adds
+  /// it at the top when it is new).
+  Future<CashAdvanceEntity> _apply(
+    Future<CashAdvanceEntity> Function() action,
+  ) async {
     _error = null;
     try {
-      final saved = await issueCashAdvanceUseCase(advance);
-      _advances = [saved, ..._advances];
+      final saved = await action();
+      final i = _advances.indexWhere((a) => a.id == saved.id);
+      if (i == -1) {
+        _advances = [saved, ..._advances];
+      } else {
+        _advances[i] = saved;
+      }
       notifyListeners();
+      return saved;
     } catch (e) {
       _error = e.toString();
       notifyListeners();
       rethrow;
     }
   }
+
+  /// Issues straight away, with no approval. Only for a petty cash shortage
+  /// charged to an employee when an Admin verifies the session; every other
+  /// advance goes through [request].
+  Future<void> issue(CashAdvanceEntity advance) =>
+      _apply(() => issueCashAdvanceUseCase(advance));
+
+  Future<CashAdvanceEntity> request(CashAdvanceEntity advance) =>
+      _apply(() => workflowUseCase.request(advance));
+
+  Future<CashAdvanceEntity> approve({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+    bool actorIsAdmin = false,
+  }) =>
+      _apply(() => workflowUseCase.approve(
+            advanceId: advanceId,
+            actorName: actorName,
+            actorUserId: actorUserId,
+            actorEmployeeId: actorEmployeeId,
+            actorIsAdmin: actorIsAdmin,
+          ));
+
+  Future<CashAdvanceEntity> reject({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) =>
+      _apply(() => workflowUseCase.reject(
+            advanceId: advanceId,
+            reason: reason,
+            actorName: actorName,
+            actorUserId: actorUserId,
+          ));
+
+  Future<CashAdvanceEntity> cancel({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) =>
+      _apply(() => workflowUseCase.cancel(
+            advanceId: advanceId,
+            reason: reason,
+            actorName: actorName,
+            actorUserId: actorUserId,
+          ));
+
+  Future<CashAdvanceEntity> issueApproved({
+    required String advanceId,
+    required String fundAccountId,
+    String? paymentMethod,
+    required DateTime issuedAt,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+  }) =>
+      _apply(() => workflowUseCase.issue(
+            advanceId: advanceId,
+            fundAccountId: fundAccountId,
+            paymentMethod: paymentMethod,
+            issuedAt: issuedAt,
+            actorName: actorName,
+            actorUserId: actorUserId,
+            actorEmployeeId: actorEmployeeId,
+          ));
 
   Future<void> settle({
     required String advanceId,
@@ -64,50 +152,52 @@ class CashAdvanceProvider with ChangeNotifier {
     String? returnToAccountId,
     String? returnPaymentMethod,
     List<ExpenseEntity> spentExpenses = const [],
-  }) async {
-    _error = null;
-    try {
-      final updated = await settleCashAdvanceUseCase(
-        advanceId: advanceId,
-        settleAmountMajor: amount,
-        actorName: actorName,
-        actorUserId: actorUserId,
-        returnToFund: returnToFund,
-        returnToAccountId: returnToAccountId,
-        returnPaymentMethod: returnPaymentMethod,
-        spentExpenses: spentExpenses,
-      );
-      final i = _advances.indexWhere((a) => a.id == advanceId);
-      if (i != -1) _advances[i] = updated;
-      notifyListeners();
-    } catch (e) {
-      _error = e.toString();
-      notifyListeners();
-      rethrow;
-    }
-  }
+  }) =>
+      _apply(() => settleCashAdvanceUseCase(
+            advanceId: advanceId,
+            settleAmountMajor: amount,
+            actorName: actorName,
+            actorUserId: actorUserId,
+            returnToFund: returnToFund,
+            returnToAccountId: returnToAccountId,
+            returnPaymentMethod: returnPaymentMethod,
+            spentExpenses: spentExpenses,
+          ));
 
-  Future<void> writeOff({
+  Future<CashAdvanceEntity> requestWriteOff({
     required String advanceId,
     required String reason,
     required String actorName,
     required String actorUserId,
-  }) async {
-    _error = null;
-    try {
-      final updated = await writeOffCashAdvanceUseCase(
-        advanceId: advanceId,
-        reason: reason,
-        actorName: actorName,
-        actorUserId: actorUserId,
-      );
-      final i = _advances.indexWhere((a) => a.id == advanceId);
-      if (i != -1) _advances[i] = updated;
-      notifyListeners();
-    } catch (e) {
-      _error = e.toString();
-      notifyListeners();
-      rethrow;
-    }
-  }
+  }) =>
+      _apply(() => workflowUseCase.requestWriteOff(
+            advanceId: advanceId,
+            reason: reason,
+            actorName: actorName,
+            actorUserId: actorUserId,
+          ));
+
+  Future<CashAdvanceEntity> approveWriteOff({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+  }) =>
+      _apply(() => workflowUseCase.approveWriteOff(
+            advanceId: advanceId,
+            actorName: actorName,
+            actorUserId: actorUserId,
+          ));
+
+  Future<CashAdvanceEntity> rejectWriteOff({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  }) =>
+      _apply(() => workflowUseCase.rejectWriteOff(
+            advanceId: advanceId,
+            reason: reason,
+            actorName: actorName,
+            actorUserId: actorUserId,
+          ));
 }

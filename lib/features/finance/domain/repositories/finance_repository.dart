@@ -135,7 +135,50 @@ abstract class FinanceRepository {
     List<ExpenseEntity> spentExpenses = const [],
   });
 
-  Future<CashAdvanceEntity> writeOffCashAdvance({
+  // Approval workflow: request → approve → issue. Money moves only when an
+  // approved advance is issued. Write-offs need an Admin to approve.
+
+  Future<CashAdvanceEntity> requestCashAdvance(CashAdvanceEntity advance);
+  Future<CashAdvanceEntity> approveCashAdvance({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+    bool actorIsAdmin = false,
+  });
+  Future<CashAdvanceEntity> rejectCashAdvance({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  });
+  Future<CashAdvanceEntity> cancelCashAdvance({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  });
+  Future<CashAdvanceEntity> issueApprovedCashAdvance({
+    required String advanceId,
+    required String fundAccountId,
+    String? paymentMethod,
+    required DateTime issuedAt,
+    required String actorName,
+    required String actorUserId,
+    String? actorEmployeeId,
+  });
+  Future<CashAdvanceEntity> requestAdvanceWriteOff({
+    required String advanceId,
+    required String reason,
+    required String actorName,
+    required String actorUserId,
+  });
+  Future<CashAdvanceEntity> approveAdvanceWriteOff({
+    required String advanceId,
+    required String actorName,
+    required String actorUserId,
+  });
+  Future<CashAdvanceEntity> rejectAdvanceWriteOff({
     required String advanceId,
     required String reason,
     required String actorName,

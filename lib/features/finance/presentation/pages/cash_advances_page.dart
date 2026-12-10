@@ -5,13 +5,19 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
+import '../../../../core/utils/activity_logger.dart';
+import '../../../auth/domain/entities/user_entity.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../employee/domain/entities/employee_entity.dart';
 import '../../../employee/presentation/providers/employee_provider.dart';
 import '../../../../widgets/searchable_dropdown.dart';
 import '../../domain/entities/cash_advance_entity.dart';
+import '../../domain/entities/finance_policy_entity.dart';
+import '../../domain/entities/fund_account_entity.dart';
 import '../../domain/services/finance_export_service.dart';
+import '../../domain/services/finance_permission_service.dart';
 import '../providers/cash_advance_provider.dart';
+import '../providers/salary_provider.dart';
 import '../providers/fund_account_provider.dart';
 import '../providers/finance_provider.dart';
 import '../providers/visible_fund_accounts.dart';
@@ -64,6 +70,9 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
       context.read<CashAdvanceProvider>().load();
       context.read<EmployeeProvider>().fetchAllEmployees();
       context.read<FundAccountProvider>().fetchAllAccounts();
+      // Approvers see each employee's monthly pay next to the request.
+      final salaries = context.read<SalaryProvider>();
+      if (_canApprove && salaries.structures.isEmpty) salaries.load();
     });
   }
 
@@ -73,9 +82,98 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
     super.dispose();
   }
 
+  // ─── Who is acting ───────────────────────────────────────────
+
+  UserEntity? get _user => context.read<AuthProvider>().user;
+  FinancePolicyEntity get _policy => context.read<FinanceProvider>().policy;
+  String get _actorName => _user?.actorLabel ?? 'Admin';
+  String get _actorId => _user?.id ?? '';
+
+  /// Requests advances, hands over the cash, settles.
+  bool get _canManage => FinancePermissionService.canManageCashAdvances(
+        user: _user,
+        policy: _policy,
+      );
+
+  bool get _canApprove => FinancePermissionService.canApproveAdvances(
+        user: _user,
+        policy: _policy,
+      );
+
+  /// What [employeeId] owes and will owe with [amount] more, against the
+  /// limits for their employment type. [excludeId] is the advance being
+  /// decided, so it isn't counted twice.
+  AdvanceOwedCheck _owedCheck({
+    required String employeeId,
+    required double amount,
+    required String currency,
+    String? excludeId,
+  }) {
+    final employee = context
+        .read<EmployeeProvider>()
+        .employees
+        .where((e) => e.id == employeeId)
+        .firstOrNull;
+    final limits = _policy.advanceOwedLimits(
+      employee?.employmentType ?? EmploymentType.internal,
+    );
+    // The limits are in SAR, so other currencies are never blocked.
+    final sar = currency == 'SAR';
+    return AdvanceOwedCheck.compute(
+      advances: context.read<CashAdvanceProvider>().advances,
+      employeeId: employeeId,
+      amount: amount,
+      currency: currency,
+      blockAbove: sar ? limits.blockAbove : 0,
+      warnAbove: sar ? limits.warnAbove : 0,
+      excludeId: excludeId,
+    );
+  }
+
+  /// Posts to the activity feed. Never blocks the action it reports.
+  Future<void> _notify(String title, String message, String advanceId) async {
+    try {
+      await ActivityLogger.log(
+        context,
+        title: title,
+        message: message,
+        relatedId: advanceId,
+      );
+    } catch (_) {}
+  }
+
+  void _snack(String message, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? FinDT.danger : FinDT.success,
+      ),
+    );
+  }
+
+  /// "StateError: Bad state: x" → "x".
+  static String _errorText(Object e) => e
+      .toString()
+      .replaceFirst(RegExp(r'^(Bad state|Invalid argument\(s\)|Exception): '), '');
+
+  String _money(double v, String currency) =>
+      '${NumberFormat('#,##0.00').format(v)} $currency';
+
   List<CashAdvanceEntity> _filterAdvances(List<CashAdvanceEntity> advances) {
     return advances.where((a) {
       // Status filter
+      if (_selectedStatusFilter == 'REQUESTED' && !a.isAwaitingApproval) {
+        return false;
+      }
+      if (_selectedStatusFilter == 'APPROVED' && !a.isAwaitingIssue) {
+        return false;
+      }
+      if (_selectedStatusFilter == 'CLOSED' &&
+          a.status != CashAdvanceStatus.rejected &&
+          a.status != CashAdvanceStatus.cancelled) {
+        return false;
+      }
       if (_selectedStatusFilter == 'OPEN' && a.status != CashAdvanceStatus.open) {
         return false;
       }
@@ -131,24 +229,37 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
 
     return Consumer2<CashAdvanceProvider, FundAccountProvider>(
       builder: (context, provider, accounts, child) {
-        // Non-admins only see advances paid from accounts assigned to them.
+        // Non-admins only see advances paid from accounts assigned to them,
+        // plus requests waiting on them as approver and ones they raised.
         final visibleIds = context
             .visibleFundAccounts(includeInactive: true)
             .map((a) => a.id)
             .toSet();
+        final canApprove = _canApprove;
+        final canManage = _canManage;
+        final userId = _actorId;
         final allAdvances = context.seesAllFundAccounts
             ? provider.advances
             : provider.advances
-                .where((a) => visibleIds.contains(a.fundAccountId))
+                .where((a) =>
+                    visibleIds.contains(a.fundAccountId) ||
+                    (canApprove && a.status.isInWorkflow) ||
+                    (userId.isNotEmpty && a.requestedByUserId == userId))
                 .toList();
         final filteredAdvances = _filterAdvances(allAdvances);
 
-        final totalIssued = allAdvances.fold(0.0, (sum, a) => sum + a.amount);
+        // Money figures count only advances whose cash was handed over.
+        final issued = allAdvances.where((a) => a.isIssued);
+        final totalIssued = issued.fold(0.0, (sum, a) => sum + a.amount);
         final totalOutstanding =
-            allAdvances.fold(0.0, (sum, a) => sum + a.outstanding);
+            issued.fold(0.0, (sum, a) => sum + a.outstanding);
         final totalSettled =
-            allAdvances.fold(0.0, (sum, a) => sum + a.settledAmount);
+            issued.fold(0.0, (sum, a) => sum + a.settledAmount);
         final activeCount = allAdvances.where((a) => a.isOpen).length;
+        final pendingApproval =
+            allAdvances.where((a) => a.isAwaitingApproval).length;
+        final awaitingIssue =
+            allAdvances.where((a) => a.isAwaitingIssue).length;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -199,7 +310,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                           ),
                           SizedBox(height: 2.h),
                           Text(
-                            'Issue staff operational floats, track settlements, and manage outstanding balances',
+                            'Request, approve and hand over staff advances, track settlements and outstanding balances',
                             style: GoogleFonts.inter(
                               fontSize: 11.sp,
                               color: FinDT.textSecondary,
@@ -247,10 +358,12 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                       ),
                       SizedBox(width: 10.w),
                       ElevatedButton.icon(
-                        onPressed: () => _showIssueDialog(context),
+                        onPressed: canManage
+                            ? () => _showRequestDialog(context)
+                            : null,
                         icon: Icon(Icons.add_rounded, size: 16.sp),
                         label: Text(
-                          'Issue Advance',
+                          'Request Advance',
                           style: GoogleFonts.inter(
                             fontSize: 12.sp,
                             fontWeight: FontWeight.w600,
@@ -288,7 +401,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                 _buildKpiCard(
                   title: 'Total Advances Issued',
                   value: '${fmt.format(totalIssued)} SAR',
-                  subtitle: '${allAdvances.length} total advances',
+                  subtitle: '${issued.length} advances handed over',
                   icon: Icons.payments_outlined,
                   color: FinDT.brand,
                 ),
@@ -307,11 +420,13 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                   color: FinDT.success,
                 ),
                 _buildKpiCard(
-                  title: 'Active Open Advances',
-                  value: '$activeCount',
-                  subtitle: 'Awaiting settlement',
-                  icon: Icons.person_outline_rounded,
-                  color: activeCount > 0 ? const Color(0xFF0891B2) : FinDT.textSecondary,
+                  title: 'Pending Approval',
+                  value: '$pendingApproval',
+                  subtitle: '$awaitingIssue approved, waiting for cash',
+                  icon: Icons.hourglass_top_rounded,
+                  color: pendingApproval > 0
+                      ? _approvalColor
+                      : FinDT.textSecondary,
                 ),
               ],
             ),
@@ -493,6 +608,20 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                         ),
                         SizedBox(width: 8.w),
                         _buildStatusPill(
+                          label: 'Pending Approval',
+                          count: pendingApproval,
+                          value: 'REQUESTED',
+                          color: _approvalColor,
+                        ),
+                        SizedBox(width: 8.w),
+                        _buildStatusPill(
+                          label: 'Approved – To Issue',
+                          count: awaitingIssue,
+                          value: 'APPROVED',
+                          color: FinDT.brand,
+                        ),
+                        SizedBox(width: 8.w),
+                        _buildStatusPill(
                           label: 'Active / Open',
                           count: allAdvances.where((a) => a.isOpen).length,
                           value: 'ACTIVE',
@@ -532,6 +661,17 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                               .length,
                           value: 'WRITTEN_OFF',
                           color: FinDT.danger,
+                        ),
+                        SizedBox(width: 8.w),
+                        _buildStatusPill(
+                          label: 'Rejected / Cancelled',
+                          count: allAdvances
+                              .where((a) =>
+                                  a.status == CashAdvanceStatus.rejected ||
+                                  a.status == CashAdvanceStatus.cancelled)
+                              .length,
+                          value: 'CLOSED',
+                          color: FinDT.textSecondary,
                         ),
                       ],
                     ),
@@ -581,7 +721,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                     SizedBox(height: 14.h),
                     Text(
                       allAdvances.isEmpty
-                          ? 'No cash advances issued yet'
+                          ? 'No cash advances yet'
                           : 'No advances match your filter',
                       style: GoogleFonts.inter(
                         fontSize: 14.sp,
@@ -592,7 +732,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                     SizedBox(height: 4.h),
                     Text(
                       allAdvances.isEmpty
-                          ? 'Click "Issue Advance" to grant a float to a staff member.'
+                          ? 'Click "Request Advance" to ask for a float for a staff member.'
                           : 'Try resetting your search or selecting a different status filter.',
                       style: GoogleFonts.inter(
                         fontSize: 12.sp,
@@ -785,7 +925,11 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
             flex: 3,
             child: figure(
               'Issued',
-              _sumByCurrency(advances, (a) => a.amount, fmt),
+              _sumByCurrency(
+                advances.where((a) => a.isIssued),
+                (a) => a.amount,
+                fmt,
+              ),
             ),
           ),
           Expanded(
@@ -1112,6 +1256,9 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
     );
   }
 
+  /// Colour of anything waiting on an approver.
+  static const Color _approvalColor = Color(0xFF7C3AED);
+
   Widget _buildAdvanceCard(
     BuildContext context,
     CashAdvanceEntity advance,
@@ -1120,16 +1267,59 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
     final statusColor = _resolveStatusColor(advance.status);
     final isSettled = advance.status == CashAdvanceStatus.settled;
     final isWrittenOff = advance.status == CashAdvanceStatus.writtenOff;
+    final closedEarly = advance.status == CashAdvanceStatus.rejected ||
+        advance.status == CashAdvanceStatus.cancelled;
     final progress = advance.amount > 0
         ? (advance.settledAmount / advance.amount).clamp(0.0, 1.0)
         : 0.0;
+    // Before the cash is handed over, the card shows when it was asked for.
+    final shownDate =
+        advance.isIssued ? advance.issuedAt : advance.requestedAt ?? advance.issuedAt;
+    final byLine = advance.isIssued && advance.issuedBy.isNotEmpty
+        ? '• Issued by ${advance.issuedBy}'
+        : advance.requestedBy != null
+            ? '• Requested by ${advance.requestedBy}'
+            : '';
+    final expiryDays = _policy.advanceApprovalExpiryDays;
+    final expiresAt = advance.approvalExpiresAt(expiryDays);
+
+    String? statusNote;
+    Color statusNoteColor = FinDT.textSecondary;
+    if (advance.isOpen) {
+      statusNote = advance.settledAmount > 0
+          ? 'Balance of ${fmt.format(advance.amount)} ${advance.currency} advance'
+          : 'Balance outstanding';
+    } else if (isSettled) {
+      statusNote = 'Fully Settled';
+      statusNoteColor = FinDT.success;
+    } else if (isWrittenOff) {
+      statusNote = 'Written Off as Loss';
+      statusNoteColor = FinDT.danger;
+    } else if (advance.isAwaitingApproval) {
+      statusNote = 'Requested · waiting for approval';
+      statusNoteColor = _approvalColor;
+    } else if (advance.isAwaitingIssue) {
+      statusNote = expiryDays > 0 && expiresAt != null
+          ? 'Approved · issue by ${DateFormat('d MMM').format(expiresAt)}'
+          : 'Approved · waiting for the cashier';
+      statusNoteColor = FinDT.brand;
+    } else if (closedEarly) {
+      statusNote = 'No money moved';
+      statusNoteColor = FinDT.textMuted;
+    }
+
+    final actions = _actionsFor(context, advance);
 
     return Container(
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14.r),
-        border: Border.all(color: FinDT.border),
+        border: Border.all(
+          color: advance.isAwaitingApproval
+              ? _approvalColor.withValues(alpha: 0.35)
+              : FinDT.border,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.02),
@@ -1168,12 +1358,15 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          advance.employeeName,
-                          style: GoogleFonts.inter(
-                            fontSize: 14.sp,
-                            fontWeight: FontWeight.w700,
-                            color: FinDT.textPrimary,
+                        Flexible(
+                          child: Text(
+                            advance.employeeName,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              fontSize: 14.sp,
+                              fontWeight: FontWeight.w700,
+                              color: FinDT.textPrimary,
+                            ),
                           ),
                         ),
                         SizedBox(width: 8.w),
@@ -1206,7 +1399,10 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                       ),
                     ),
                     SizedBox(height: 6.h),
-                    Row(
+                    Wrap(
+                      spacing: 8.w,
+                      runSpacing: 4.h,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Container(
                           padding: EdgeInsets.symmetric(
@@ -1229,7 +1425,8 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                               SizedBox(width: 4.w),
                               Text(
                                 '${advance.fundAccountName ?? advance.fundAccountId}'
-                                '${advance.paymentMethod == null ? '' : ' · ${PettyBucketSelector.labelFor(advance.paymentMethod!)}'}',
+                                '${advance.paymentMethod == null ? '' : ' · ${PettyBucketSelector.labelFor(advance.paymentMethod!)}'}'
+                                '${advance.isIssued ? '' : ' (suggested)'}',
                                 style: GoogleFonts.inter(
                                   fontSize: 10.sp,
                                   fontWeight: FontWeight.w600,
@@ -1239,28 +1436,32 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                             ],
                           ),
                         ),
-                        SizedBox(width: 8.w),
-                        Icon(
-                          Icons.calendar_today_outlined,
-                          size: 12.sp,
-                          color: FinDT.textMuted,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.calendar_today_outlined,
+                              size: 12.sp,
+                              color: FinDT.textMuted,
+                            ),
+                            SizedBox(width: 4.w),
+                            Text(
+                              DateFormat('dd MMM yyyy').format(shownDate),
+                              style: GoogleFonts.inter(
+                                fontSize: 11.sp,
+                                color: FinDT.textMuted,
+                              ),
+                            ),
+                          ],
                         ),
-                        SizedBox(width: 4.w),
-                        Text(
-                          DateFormat('dd MMM yyyy').format(advance.issuedAt),
-                          style: GoogleFonts.inter(
-                            fontSize: 11.sp,
-                            color: FinDT.textMuted,
+                        if (byLine.isNotEmpty)
+                          Text(
+                            byLine,
+                            style: GoogleFonts.inter(
+                              fontSize: 11.sp,
+                              color: FinDT.textMuted,
+                            ),
                           ),
-                        ),
-                        SizedBox(width: 8.w),
-                        Text(
-                          '• Issued by ${advance.issuedBy}',
-                          style: GoogleFonts.inter(
-                            fontSize: 11.sp,
-                            color: FinDT.textMuted,
-                          ),
-                        ),
                       ],
                     ),
                   ],
@@ -1280,104 +1481,69 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                       fontWeight: FontWeight.w800,
                       color: advance.isOpen
                           ? FinDT.warning
-                          : FinDT.textPrimary,
+                          : closedEarly
+                              ? FinDT.textMuted
+                              : FinDT.textPrimary,
+                      decoration:
+                          closedEarly ? TextDecoration.lineThrough : null,
                     ),
                   ),
                   SizedBox(height: 2.h),
-                  if (advance.isOpen)
+                  if (statusNote != null)
                     Text(
-                      advance.settledAmount > 0
-                          ? 'Balance of ${fmt.format(advance.amount)} ${advance.currency} advance'
-                          : 'Balance outstanding',
+                      statusNote,
                       style: GoogleFonts.inter(
                         fontSize: 11.sp,
                         fontWeight: FontWeight.w600,
-                        color: FinDT.textSecondary,
-                      ),
-                    )
-                  else if (isSettled)
-                    Text(
-                      'Fully Settled',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.sp,
-                        fontWeight: FontWeight.w600,
-                        color: FinDT.success,
-                      ),
-                    )
-                  else if (isWrittenOff)
-                    Text(
-                      'Written Off as Loss',
-                      style: GoogleFonts.inter(
-                        fontSize: 11.sp,
-                        fontWeight: FontWeight.w600,
-                        color: FinDT.danger,
+                        color: statusNoteColor,
                       ),
                     ),
-                  SizedBox(height: 8.h),
-                  if (advance.isOpen)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ElevatedButton.icon(
-                          onPressed: () => _showSettleDialog(context, advance),
-                          icon: Icon(Icons.receipt_long_rounded, size: 13.sp),
-                          label: Text(
-                            'Settle',
-                            style: GoogleFonts.inter(
-                              fontSize: 11.sp,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            backgroundColor: FinDT.brand,
-                            elevation: 0,
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 12.w,
-                              vertical: 6.h,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8.r),
-                            ),
-                          ),
-                        ),
-                        // Writing off is for Admin / Super Admin only.
-                        if (context.seesAllFundAccounts) ...[
-                        SizedBox(width: 6.w),
-                        OutlinedButton(
-                          onPressed: () => _showWriteOffDialog(context, advance),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: FinDT.danger,
-                            side: BorderSide(
-                              color: FinDT.danger.withValues(alpha: 0.4),
-                            ),
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 10.w,
-                              vertical: 6.h,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8.r),
-                            ),
-                          ),
-                          child: Text(
-                            'Write off',
-                            style: GoogleFonts.inter(
-                              fontSize: 11.sp,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        ],
-                      ],
+                  if (actions.isNotEmpty) ...[
+                    SizedBox(height: 8.h),
+                    Wrap(
+                      spacing: 6.w,
+                      runSpacing: 6.h,
+                      alignment: WrapAlignment.end,
+                      children: actions,
                     ),
+                  ],
                 ],
               ),
             ],
           ),
+
+          // Who asked, who approved, who handed it over.
+          if (advance.requestedBy != null) ...[
+            SizedBox(height: 10.h),
+            _buildWorkflowTrail(advance),
+          ],
+
+          // Why a request ended without any money moving.
+          if (advance.status == CashAdvanceStatus.rejected &&
+              (advance.rejectionReason ?? '').isNotEmpty) ...[
+            SizedBox(height: 10.h),
+            _noteBox(
+              'Rejected by ${advance.rejectedBy ?? 'approver'}: '
+              '${advance.rejectionReason}',
+              FinDT.danger,
+              Icons.block_rounded,
+            ),
+          ],
+          if (advance.status == CashAdvanceStatus.cancelled &&
+              (advance.cancelReason ?? '').isNotEmpty) ...[
+            SizedBox(height: 10.h),
+            _noteBox(
+              'Cancelled by ${advance.cancelledBy ?? 'unknown'}: '
+              '${advance.cancelReason}',
+              FinDT.textSecondary,
+              Icons.cancel_outlined,
+            ),
+          ],
+
+          if (advance.hasPendingWriteOff) ...[
+            SizedBox(height: 10.h),
+            _buildPendingWriteOff(context, advance),
+          ],
 
           // Settlement Progress Bar
           if (advance.settledAmount > 0 && advance.isOpen) ...[
@@ -1418,8 +1584,291 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
     );
   }
 
+  /// The buttons an advance offers this user, by status and permission.
+  List<Widget> _actionsFor(BuildContext context, CashAdvanceEntity a) {
+    final user = _user;
+    final isRequester =
+        (a.requestedByUserId ?? '').isNotEmpty && a.requestedByUserId == user?.id;
+    final buttons = <Widget>[];
+    switch (a.status) {
+      case CashAdvanceStatus.requested:
+        if (_canApprove) {
+          final blocker = FinancePermissionService.advanceApprovalBlocker(
+            user: user,
+            policy: _policy,
+            advance: a,
+          );
+          buttons.add(_actionButton(
+            'Approve',
+            Icons.check_rounded,
+            FinDT.success,
+            filled: true,
+            tooltip: blocker,
+            onPressed:
+                blocker == null ? () => _showApproveDialog(context, a) : null,
+          ));
+          buttons.add(_actionButton(
+            'Reject',
+            Icons.close_rounded,
+            FinDT.danger,
+            onPressed: () => _rejectAdvance(context, a),
+          ));
+        }
+        if (_canManage || isRequester) {
+          buttons.add(_actionButton(
+            'Cancel',
+            Icons.undo_rounded,
+            FinDT.textSecondary,
+            onPressed: () => _cancelAdvance(context, a),
+          ));
+        }
+      case CashAdvanceStatus.approved:
+        if (_canManage) {
+          final forMe = FinancePermissionService.isAdvanceRecipient(user, a);
+          buttons.add(_actionButton(
+            'Issue Cash',
+            Icons.payments_outlined,
+            FinDT.brand,
+            filled: true,
+            tooltip: forMe
+                ? 'This advance is for you, so someone else must hand over the cash'
+                : null,
+            onPressed:
+                forMe ? null : () => _showIssueApprovedDialog(context, a),
+          ));
+        }
+        if (_canManage || isRequester) {
+          buttons.add(_actionButton(
+            'Cancel',
+            Icons.undo_rounded,
+            FinDT.textSecondary,
+            onPressed: () => _cancelAdvance(context, a),
+          ));
+        }
+      case CashAdvanceStatus.open:
+      case CashAdvanceStatus.partiallySettled:
+        buttons.add(_actionButton(
+          'Settle',
+          Icons.receipt_long_rounded,
+          FinDT.brand,
+          filled: true,
+          onPressed: () => _showSettleDialog(context, a),
+        ));
+        if (_canManage && !a.hasPendingWriteOff) {
+          buttons.add(_actionButton(
+            'Write off',
+            Icons.money_off_rounded,
+            FinDT.danger,
+            onPressed: () => _requestWriteOff(context, a),
+          ));
+        }
+      case CashAdvanceStatus.rejected:
+      case CashAdvanceStatus.cancelled:
+      case CashAdvanceStatus.settled:
+      case CashAdvanceStatus.writtenOff:
+        break;
+    }
+    return buttons;
+  }
+
+  Widget _actionButton(
+    String label,
+    IconData icon,
+    Color color, {
+    bool filled = false,
+    String? tooltip,
+    VoidCallback? onPressed,
+  }) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(8.r),
+    );
+    final padding = EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h);
+    final text = Text(
+      label,
+      style: GoogleFonts.inter(fontSize: 11.sp, fontWeight: FontWeight.w600),
+    );
+    final Widget button = filled
+        ? ElevatedButton.icon(
+            onPressed: onPressed,
+            icon: Icon(icon, size: 13.sp),
+            label: text,
+            style: ElevatedButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: color,
+              elevation: 0,
+              padding: padding,
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: shape,
+            ),
+          )
+        : OutlinedButton.icon(
+            onPressed: onPressed,
+            icon: Icon(icon, size: 13.sp),
+            label: text,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: color,
+              side: BorderSide(color: color.withValues(alpha: 0.4)),
+              padding: padding,
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: shape,
+            ),
+          );
+    return tooltip == null ? button : Tooltip(message: tooltip, child: button);
+  }
+
+  Widget _noteBox(String text, Color color, IconData icon) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(8.r),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 14.sp, color: color),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Text(
+              text,
+              style: GoogleFonts.inter(
+                fontSize: 11.sp,
+                color: FinDT.textPrimary,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// "Requested by A, 2 Dec → Approved by B, 3 Dec → Issued by C, 3 Dec".
+  Widget _buildWorkflowTrail(CashAdvanceEntity a) {
+    final df = DateFormat('d MMM, HH:mm');
+    final steps = <(String, Color)>[
+      if (a.requestedBy != null)
+        (
+          'Requested by ${a.requestedBy}'
+              '${a.requestedAt == null ? '' : ', ${df.format(a.requestedAt!)}'}',
+          FinDT.textSecondary,
+        ),
+      if (a.approvedBy != null)
+        (
+          'Approved by ${a.approvedBy}'
+              '${a.approvedAt == null ? '' : ', ${df.format(a.approvedAt!)}'}',
+          FinDT.success,
+        ),
+      if (a.rejectedBy != null)
+        (
+          'Rejected by ${a.rejectedBy}'
+              '${a.rejectedAt == null ? '' : ', ${df.format(a.rejectedAt!)}'}',
+          FinDT.danger,
+        ),
+      if (a.isIssued && a.issuedBy.isNotEmpty)
+        ('Issued by ${a.issuedBy}, ${df.format(a.issuedAt)}', FinDT.brand),
+      if (a.cancelledBy != null)
+        (
+          'Cancelled by ${a.cancelledBy}'
+              '${a.cancelledAt == null ? '' : ', ${df.format(a.cancelledAt!)}'}',
+          FinDT.textMuted,
+        ),
+    ];
+    final children = <Widget>[];
+    for (var i = 0; i < steps.length; i++) {
+      if (i > 0) {
+        children.add(Icon(
+          Icons.arrow_forward_rounded,
+          size: 12.sp,
+          color: FinDT.textMuted,
+        ));
+      }
+      children.add(Text(
+        steps[i].$1,
+        style: GoogleFonts.inter(
+          fontSize: 10.sp,
+          fontWeight: FontWeight.w600,
+          color: steps[i].$2,
+        ),
+      ));
+    }
+    return Wrap(
+      spacing: 6.w,
+      runSpacing: 4.h,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: children,
+    );
+  }
+
+  /// A write-off someone asked for, waiting on an Admin.
+  Widget _buildPendingWriteOff(BuildContext context, CashAdvanceEntity a) {
+    final user = _user;
+    final canDecide = FinancePermissionService.canApproveAdvanceWriteOff(
+      user: user,
+      advance: a,
+    );
+    final askedBySelf = (user?.isAdmin ?? false) && !canDecide;
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(10.w),
+      decoration: BoxDecoration(
+        color: FinDT.danger.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(8.r),
+        border: Border.all(color: FinDT.danger.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.hourglass_top_rounded, size: 15.sp, color: FinDT.danger),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Text(
+              'Write-off of ${_money(a.outstanding, a.currency)} waiting for '
+              'an Admin · asked by ${a.writeOffRequestedBy ?? 'unknown'}: '
+              '${a.writeOffReason ?? ''}'
+              '${askedBySelf ? ' (another Admin must approve)' : ''}',
+              style: GoogleFonts.inter(
+                fontSize: 11.sp,
+                color: FinDT.textPrimary,
+                height: 1.4,
+              ),
+            ),
+          ),
+          if (canDecide) ...[
+            SizedBox(width: 8.w),
+            _actionButton(
+              'Approve write-off',
+              Icons.check_rounded,
+              FinDT.danger,
+              filled: true,
+              onPressed: () => _approveWriteOff(context, a),
+            ),
+            SizedBox(width: 6.w),
+            _actionButton(
+              'Reject',
+              Icons.close_rounded,
+              FinDT.textSecondary,
+              onPressed: () => _rejectWriteOff(context, a),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Color _resolveStatusColor(CashAdvanceStatus status) {
     switch (status) {
+      case CashAdvanceStatus.requested:
+        return _approvalColor;
+      case CashAdvanceStatus.approved:
+        return FinDT.brand;
+      case CashAdvanceStatus.rejected:
+        return FinDT.danger;
+      case CashAdvanceStatus.cancelled:
+        return FinDT.textSecondary;
       case CashAdvanceStatus.open:
         return FinDT.warning;
       case CashAdvanceStatus.partiallySettled:
@@ -1431,7 +1880,112 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
     }
   }
 
-  Future<void> _showIssueDialog(BuildContext context) async {
+  /// What the employee owes, will owe, and whether the limit allows it.
+  Widget _owedPanel(AdvanceOwedCheck c, String currency) {
+    final color = c.isBlocked
+        ? FinDT.danger
+        : c.isWarning
+            ? FinDT.warning
+            : FinDT.textSecondary;
+    Widget line(String label, String value, {bool bold = false}) => Padding(
+          padding: EdgeInsets.only(top: 3.h),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: GoogleFonts.inter(
+                    fontSize: 11.sp,
+                    color: FinDT.textSecondary,
+                  ),
+                ),
+              ),
+              Text(
+                value,
+                style: GoogleFonts.inter(
+                  fontSize: 11.sp,
+                  fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+                  color: bold ? color : FinDT.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        );
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(10.w),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(8.r),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          line(
+            'Owes now (${c.openCount} open advance${c.openCount == 1 ? '' : 's'})',
+            _money(c.owedNow, currency),
+          ),
+          if (c.pending > 0)
+            line('Other requests not issued yet', _money(c.pending, currency)),
+          line('Will owe with this advance', _money(c.projected, currency),
+              bold: true),
+          if (c.isBlocked || c.isWarning) ...[
+            SizedBox(height: 6.h),
+            Text(
+              c.isBlocked
+                  ? 'Over the limit of ${_money(c.blockAbove, currency)}: this advance cannot go ahead.'
+                  : 'Above ${_money(c.warnAbove, currency)}. Check before going ahead.',
+              style: GoogleFonts.inter(
+                fontSize: 11.sp,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ] else if (c.blockAbove > 0) ...[
+            SizedBox(height: 4.h),
+            Text(
+              'Limit: ${_money(c.blockAbove, currency)}',
+              style: GoogleFonts.inter(fontSize: 10.sp, color: FinDT.textMuted),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _summaryRow(String label, String value) => Padding(
+        padding: EdgeInsets.only(bottom: 6.h),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 110.w,
+              child: Text(
+                label,
+                style: GoogleFonts.inter(
+                  fontSize: 11.sp,
+                  color: FinDT.textMuted,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                value,
+                style: GoogleFonts.inter(
+                  fontSize: 12.sp,
+                  fontWeight: FontWeight.w600,
+                  color: FinDT.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  // ─── Request ─────────────────────────────────────────────────
+
+  Future<void> _showRequestDialog(BuildContext context) async {
     final formKey = GlobalKey<FormState>();
     final amountCtrl = TextEditingController();
     final purposeCtrl = TextEditingController();
@@ -1439,7 +1993,6 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
     EmployeeEntity? employee;
     // Narrows the recipient list to internal or external staff; null = all.
     String? employmentType;
-    var issueDate = DateUtils.dateOnly(DateTime.now());
     // Only accounts this user is assigned to (admins: every account).
     final accounts = context.visibleFundAccounts();
     // Inactive employees have left or are suspended, so they can't be given
@@ -1451,36 +2004,23 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
         .toList();
 
     if (accounts.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'No active fund accounts available. Create or activate an account in the Accounts tab first.',
-            style: GoogleFonts.inter(color: Colors.white),
-          ),
-          backgroundColor: FinDT.danger,
-        ),
+      _snack(
+        'No active fund accounts available. Create or activate an account in the Accounts tab first.',
+        error: true,
       );
       return;
     }
 
     if (employees.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'No active employees found. Add or reactivate an employee in the Employee module first.',
-            style: GoogleFonts.inter(color: Colors.white),
-          ),
-          backgroundColor: FinDT.danger,
-        ),
+      _snack(
+        'No active employees found. Add or reactivate an employee in the Employee module first.',
+        error: true,
       );
       return;
     }
 
-    // Default to first account
     accountId = accounts.first.id;
-    // Petty cash only: which drawer bucket the advance is paid out of.
-    var paymentMethod = 'cash';
-    bool isIssuing = false;
+    bool isSaving = false;
 
     await showDialog(
       context: context,
@@ -1490,15 +2030,19 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
             (a) => a.id == accountId,
             orElse: () => accounts.first,
           );
-          final isPetty = selectedAccount.isPettyCash;
-          final available = isPetty
-              ? PettyBucketSelector.availableFor(selectedAccount, paymentMethod)
-              : selectedAccount.currentBalance;
           final filteredEmployees = employmentType == null
               ? employees
               : employees
                   .where((e) => e.employmentType == employmentType)
                   .toList();
+          final amount = double.tryParse(amountCtrl.text.trim()) ?? 0;
+          final owed = employee == null
+              ? null
+              : _owedCheck(
+                  employeeId: employee!.id,
+                  amount: amount,
+                  currency: selectedAccount.currency,
+                );
 
           Widget employmentTypeChip(String? type, String label) {
             final isSelected = employmentType == type;
@@ -1508,7 +2052,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
             return ChoiceChip(
               label: Text('$label ($count)'),
               selected: isSelected,
-              onSelected: isIssuing
+              onSelected: isSaving
                   ? null
                   : (_) => setInnerState(() {
                       employmentType = type;
@@ -1542,7 +2086,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
             surfaceTintColor: Colors.transparent,
             shape: finDialogShape,
             title: finDialogTitle(
-              'Issue Cash Advance / Float',
+              'Request Cash Advance',
               icon: Icons.payments_outlined,
             ),
             content: SizedBox(
@@ -1554,41 +2098,6 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       SizedBox(height: 8.h),
-                      AppDropdownFormField<String>(
-                        initialValue: accountId,
-                        decoration: finDialogInputDecoration(
-                          label: 'Fund Account Source *',
-                          hint: 'Select fund account',
-                          prefixIcon: Icons.account_balance_wallet_outlined,
-                        ),
-                        style: GoogleFonts.inter(
-                          fontSize: 12.sp,
-                          color: FinDT.textPrimary,
-                        ),
-                        items: accounts
-                            .map(
-                              (a) => DropdownMenuItem(
-                                value: a.id,
-                                child: Text(
-                                  '${a.name} (${a.currentBalance.toStringAsFixed(2)} ${a.currency})',
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: isIssuing ? null : (v) => setInnerState(() => accountId = v),
-                        validator: (v) => v == null ? 'Required' : null,
-                      ),
-                      if (isPetty) ...[
-                        SizedBox(height: 12.h),
-                        PettyBucketSelector(
-                          account: selectedAccount,
-                          selected: paymentMethod,
-                          enabled: !isIssuing,
-                          onChanged: (m) =>
-                              setInnerState(() => paymentMethod = m),
-                        ),
-                      ],
-                      SizedBox(height: 14.h),
                       Align(
                         alignment: Alignment.centerLeft,
                         child: Wrap(
@@ -1626,48 +2135,9 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                         ),
                         items: filteredEmployees,
                         itemToString: (e) => e.fullName,
-                        enabled: !isIssuing,
+                        enabled: !isSaving,
                         onChanged: (v) => setInnerState(() => employee = v),
                         validator: (v) => v == null ? 'Required' : null,
-                      ),
-                      SizedBox(height: 14.h),
-                      InkWell(
-                        onTap: isIssuing
-                            ? null
-                            : () async {
-                                final picked = await showDatePicker(
-                                  context: ctx,
-                                  initialDate: issueDate,
-                                  firstDate: DateTime(2024),
-                                  lastDate: DateTime.now(),
-                                  builder: (context, child) => Theme(
-                                    data: Theme.of(context).copyWith(
-                                      colorScheme: ColorScheme.light(
-                                        primary: FinDT.brand,
-                                      ),
-                                    ),
-                                    child: child!,
-                                  ),
-                                );
-                                if (picked != null) {
-                                  setInnerState(() => issueDate = picked);
-                                }
-                              },
-                        borderRadius: BorderRadius.circular(10.r),
-                        child: InputDecorator(
-                          decoration: finDialogInputDecoration(
-                            label: 'Issue Date *',
-                            hint: 'Select date',
-                            prefixIcon: Icons.calendar_today_rounded,
-                          ),
-                          child: Text(
-                            DateFormat('dd MMM yyyy').format(issueDate),
-                            style: GoogleFonts.inter(
-                              fontSize: 12.sp,
-                              color: FinDT.textPrimary,
-                            ),
-                          ),
-                        ),
                       ),
                       SizedBox(height: 14.h),
                       TextFormField(
@@ -1677,9 +2147,10 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                         ),
                         inputFormatters: [
                           FilteringTextInputFormatter.allow(
-                            RegExp(r'^\d*\.?\d*'),
+                            RegExp(r'^\d*\.?\d{0,2}'),
                           ),
                         ],
+                        onChanged: (_) => setInnerState(() {}),
                         decoration: finDialogInputDecoration(
                           label: 'Advance Amount *',
                           hint: '0.00',
@@ -1695,15 +2166,16 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                           if (n == null || n <= 0) {
                             return 'Enter a valid positive amount';
                           }
-                          if (n > available + 1e-9) {
-                            final source = isPetty
-                                ? '${PettyBucketSelector.labelFor(paymentMethod)} balance'
-                                : 'current balance';
-                            return 'Exceeds $source (${available.toStringAsFixed(2)} ${selectedAccount.currency})';
+                          if (owed != null && owed.isBlocked) {
+                            return 'Over the limit for this employee';
                           }
                           return null;
                         },
                       ),
+                      if (owed != null) ...[
+                        SizedBox(height: 10.h),
+                        _owedPanel(owed, selectedAccount.currency),
+                      ],
                       SizedBox(height: 14.h),
                       TextFormField(
                         controller: purposeCtrl,
@@ -1720,40 +2192,41 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                             ? 'Purpose required'
                             : null,
                       ),
-                      if (selectedAccount.isPettyCash) ...[
-                        SizedBox(height: 12.h),
-                        Container(
-                          width: double.infinity,
-                          padding: EdgeInsets.all(10.w),
-                          decoration: BoxDecoration(
-                            color: FinDT.brand.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(8.r),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(
-                                Icons.info_outline,
-                                size: 15.sp,
-                                color: FinDT.brand,
-                              ),
-                              SizedBox(width: 8.w),
-                              Expanded(
+                      SizedBox(height: 14.h),
+                      AppDropdownFormField<String>(
+                        initialValue: accountId,
+                        decoration: finDialogInputDecoration(
+                          label: 'Pay From (suggested) *',
+                          hint: 'Select fund account',
+                          prefixIcon: Icons.account_balance_wallet_outlined,
+                        ),
+                        style: GoogleFonts.inter(
+                          fontSize: 12.sp,
+                          color: FinDT.textPrimary,
+                        ),
+                        items: accounts
+                            .map(
+                              (a) => DropdownMenuItem(
+                                value: a.id,
                                 child: Text(
-                                  'Petty cash rules apply: a session must be '
-                                  'open for this account, and the issue date '
-                                  'cannot be before that session\'s date.',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 10.sp,
-                                    color: FinDT.textSecondary,
-                                    height: 1.4,
-                                  ),
+                                  '${a.name} (${a.currentBalance.toStringAsFixed(2)} ${a.currency})',
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ],
+                            )
+                            .toList(),
+                        onChanged: isSaving
+                            ? null
+                            : (v) => setInnerState(() => accountId = v),
+                        validator: (v) => v == null ? 'Required' : null,
+                      ),
+                      SizedBox(height: 12.h),
+                      _noteBox(
+                        'Nothing leaves the account yet. Someone else approves '
+                        'the request, then the cashier hands over the cash and '
+                        'picks the account it is paid from.',
+                        FinDT.brand,
+                        Icons.info_outline,
+                      ),
                     ],
                   ),
                 ),
@@ -1762,28 +2235,14 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
             actions: [
               finDialogCancelButton(
                 ctx,
-                onPressed: isIssuing ? () {} : null,
+                onPressed: isSaving ? () {} : null,
               ),
               finDialogActionButton(
                 onPressed: () async {
                   if (!formKey.currentState!.validate()) return;
-                  final user = context.read<AuthProvider>().user;
                   final acc = accounts.firstWhere((a) => a.id == accountId);
                   final amount = double.parse(amountCtrl.text);
-                  // Keep the current time of day so same-day advances still
-                  // sort in the order they were entered.
                   final now = DateTime.now();
-                  final issuedAt = DateUtils.isSameDay(issueDate, now)
-                      ? now
-                      : DateTime(
-                          issueDate.year,
-                          issueDate.month,
-                          issueDate.day,
-                          now.hour,
-                          now.minute,
-                          now.second,
-                        );
-
                   final advance = CashAdvanceEntity(
                     id: const Uuid().v4(),
                     fundAccountId: acc.id,
@@ -1794,47 +2253,40 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                     amountMinor: (amount * 100).round(),
                     currency: acc.currency,
                     purpose: purposeCtrl.text.trim(),
-                    issuedBy: user?.actorLabel ?? 'Admin',
-                    issuedByUserId: user?.id,
-                    issuedAt: issuedAt,
+                    status: CashAdvanceStatus.requested,
+                    issuedBy: '',
+                    issuedAt: now,
                     createdAt: now,
-                    paymentMethod: acc.isPettyCash ? paymentMethod : null,
+                    requestedBy: _actorName,
+                    requestedByUserId: _actorId,
+                    requestedAt: now,
                   );
 
                   final advProv = context.read<CashAdvanceProvider>();
-                  final fundProv = context.read<FundAccountProvider>();
-
-                  setInnerState(() => isIssuing = true);
-
+                  setInnerState(() => isSaving = true);
                   try {
-                    await advProv.issue(advance);
-                    await fundProv.fetchAllAccounts();
+                    await advProv.request(advance);
                     if (ctx.mounted) finSafePop(ctx);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Successfully issued ${advance.amount.toStringAsFixed(2)} ${advance.currency} float to ${advance.employeeName}',
-                          ),
-                          backgroundColor: FinDT.success,
-                        ),
-                      );
-                    }
+                    await _notify(
+                      'Advance requested',
+                      '$_actorName asked for '
+                          '${_money(amount, acc.currency)} for '
+                          '${advance.employeeName}: ${advance.purpose}',
+                      advance.id,
+                    );
+                    _snack(
+                      'Request sent for approval: '
+                      '${_money(amount, acc.currency)} for ${advance.employeeName}',
+                    );
                   } catch (e) {
-                    if (ctx.mounted) {
-                      setInnerState(() => isIssuing = false);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Failed to issue advance: $e'),
-                          backgroundColor: FinDT.danger,
-                        ),
-                      );
-                    }
+                    if (ctx.mounted) setInnerState(() => isSaving = false);
+                    _snack('Could not request advance: ${_errorText(e)}',
+                        error: true);
                   }
                 },
-                label: 'Issue Advance',
+                label: 'Send for Approval',
                 backgroundColor: FinDT.brand,
-                isLoading: isIssuing,
+                isLoading: isSaving,
               ),
             ],
           );
@@ -1843,74 +2295,595 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
     );
   }
 
-  Future<void> _showWriteOffDialog(
-    BuildContext context,
-    CashAdvanceEntity advance,
-  ) async {
-    if (!(context.read<AuthProvider>().user?.isAdmin ?? false)) return;
-    final reasonCtrl = TextEditingController();
+  // ─── Approve / reject / cancel ───────────────────────────────
 
+  Future<void> _showApproveDialog(
+    BuildContext context,
+    CashAdvanceEntity a,
+  ) async {
+    final owed = _owedCheck(
+      employeeId: a.employeeId,
+      amount: a.amount,
+      currency: a.currency,
+      excludeId: a.id,
+    );
+    final employee = context
+        .read<EmployeeProvider>()
+        .employees
+        .where((e) => e.id == a.employeeId)
+        .firstOrNull;
+    final structure = context
+        .read<SalaryProvider>()
+        .structures
+        .where((s) => s.employeeId == a.employeeId)
+        .firstOrNull;
+    final kind = employee == null
+        ? ''
+        : employee.isExternal
+            ? ' (External)'
+            : ' (Internal)';
+    var isSaving = false;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setInner) => AlertDialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          shape: finDialogShape,
+          title: finDialogTitle(
+            'Approve Advance?',
+            icon: Icons.verified_outlined,
+            iconColor: FinDT.success,
+          ),
+          content: SizedBox(
+            width: 440.w,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _summaryRow('Employee', '${a.employeeName}$kind'),
+                  _summaryRow('Amount', _money(a.amount, a.currency)),
+                  _summaryRow('Purpose', a.purpose),
+                  _summaryRow(
+                    'Requested by',
+                    '${a.requestedBy ?? 'unknown'}'
+                        '${a.requestedAt == null ? '' : ', ${DateFormat('d MMM y').format(a.requestedAt!)}'}',
+                  ),
+                  _summaryRow(
+                    'Suggested account',
+                    a.fundAccountName ?? a.fundAccountId,
+                  ),
+                  _summaryRow(
+                    'Monthly salary',
+                    structure == null
+                        ? 'No salary set up'
+                        : _money(structure.grossSalary, a.currency),
+                  ),
+                  SizedBox(height: 6.h),
+                  _owedPanel(owed, a.currency),
+                  SizedBox(height: 10.h),
+                  Text(
+                    'No money moves yet. The cashier issues the cash after '
+                    'approval${_policy.advanceApprovalExpiryDays > 0 ? ', within ${_policy.advanceApprovalExpiryDays} days' : ''}.',
+                    style: GoogleFonts.inter(
+                      fontSize: 11.sp,
+                      color: FinDT.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            finDialogCancelButton(ctx, onPressed: isSaving ? () {} : null),
+            finDialogActionButton(
+              onPressed: owed.isBlocked
+                  ? () => _snack('Over the limit: this advance cannot be approved',
+                      error: true)
+                  : () async {
+                      setInner(() => isSaving = true);
+                      try {
+                        await context.read<CashAdvanceProvider>().approve(
+                              advanceId: a.id,
+                              actorName: _actorName,
+                              actorUserId: _actorId,
+                              actorEmployeeId: _user?.employeeId,
+                              actorIsAdmin: _user?.isAdmin ?? false,
+                            );
+                        if (ctx.mounted) finSafePop(ctx);
+                        await _notify(
+                          'Advance approved',
+                          '$_actorName approved ${_money(a.amount, a.currency)} '
+                              'for ${a.employeeName}. Waiting for the cashier.',
+                          a.id,
+                        );
+                        _snack('Approved. The cashier can now issue the cash.');
+                      } catch (e) {
+                        if (ctx.mounted) setInner(() => isSaving = false);
+                        _snack('Could not approve: ${_errorText(e)}',
+                            error: true);
+                      }
+                    },
+              label: 'Approve',
+              backgroundColor: owed.isBlocked ? FinDT.textMuted : FinDT.success,
+              isLoading: isSaving,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Asks for a reason. Null when the user backs out.
+  Future<String?> _askReason({
+    required String title,
+    required String message,
+    required String label,
+    required String hint,
+    required String confirmLabel,
+    required Color color,
+    required IconData icon,
+  }) async {
+    final ctrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: finDialogShape,
+        title: finDialogTitle(title, icon: icon, iconColor: color),
+        content: SizedBox(
+          width: 420.w,
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  message,
+                  style: GoogleFonts.inter(
+                    fontSize: 12.sp,
+                    color: FinDT.textSecondary,
+                    height: 1.5,
+                  ),
+                ),
+                SizedBox(height: 12.h),
+                TextFormField(
+                  controller: ctrl,
+                  autofocus: true,
+                  maxLines: 2,
+                  decoration: finDialogInputDecoration(
+                    label: label,
+                    hint: hint,
+                    prefixIcon: Icons.edit_note_rounded,
+                  ),
+                  style: GoogleFonts.inter(
+                    fontSize: 12.sp,
+                    color: FinDT.textPrimary,
+                  ),
+                  validator: (v) =>
+                      (v ?? '').trim().isEmpty ? 'A reason is required' : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          finDialogCancelButton(ctx),
+          finDialogActionButton(
+            onPressed: () {
+              if (formKey.currentState!.validate()) finSafePop(ctx, true);
+            },
+            label: confirmLabel,
+            backgroundColor: color,
+          ),
+        ],
+      ),
+    );
+    final reason = ctrl.text.trim();
+    ctrl.dispose();
+    return ok == true && reason.isNotEmpty ? reason : null;
+  }
+
+  Future<void> _rejectAdvance(BuildContext context, CashAdvanceEntity a) async {
+    final reason = await _askReason(
+      title: 'Reject Advance Request?',
+      message:
+          '${_money(a.amount, a.currency)} for ${a.employeeName}. The requester '
+          'sees your reason. No money moves.',
+      label: 'Reason for rejecting *',
+      hint: 'e.g. Already owes too much, not an approved purpose',
+      confirmLabel: 'Reject',
+      color: FinDT.danger,
+      icon: Icons.block_rounded,
+    );
+    if (reason == null || !context.mounted) return;
+    try {
+      await context.read<CashAdvanceProvider>().reject(
+            advanceId: a.id,
+            reason: reason,
+            actorName: _actorName,
+            actorUserId: _actorId,
+          );
+      await _notify(
+        'Advance rejected',
+        '$_actorName rejected ${_money(a.amount, a.currency)} for '
+            '${a.employeeName}: $reason',
+        a.id,
+      );
+      _snack('Request rejected');
+    } catch (e) {
+      _snack('Could not reject: ${_errorText(e)}', error: true);
+    }
+  }
+
+  Future<void> _cancelAdvance(BuildContext context, CashAdvanceEntity a) async {
+    final reason = await _askReason(
+      title: 'Cancel This Advance?',
+      message: a.isAwaitingIssue
+          ? 'The approval for ${_money(a.amount, a.currency)} to '
+              '${a.employeeName} will be withdrawn. No money has moved.'
+          : 'The request for ${_money(a.amount, a.currency)} to '
+              '${a.employeeName} will be withdrawn. No money has moved.',
+      label: 'Reason for cancelling *',
+      hint: 'e.g. No longer needed, wrong amount',
+      confirmLabel: 'Cancel Advance',
+      color: FinDT.textSecondary,
+      icon: Icons.undo_rounded,
+    );
+    if (reason == null || !context.mounted) return;
+    try {
+      await context.read<CashAdvanceProvider>().cancel(
+            advanceId: a.id,
+            reason: reason,
+            actorName: _actorName,
+            actorUserId: _actorId,
+          );
+      await _notify(
+        'Advance cancelled',
+        '$_actorName cancelled ${_money(a.amount, a.currency)} for '
+            '${a.employeeName}: $reason',
+        a.id,
+      );
+      _snack('Advance cancelled');
+    } catch (e) {
+      _snack('Could not cancel: ${_errorText(e)}', error: true);
+    }
+  }
+
+  // ─── Issue (the cashier hands over the cash) ─────────────────
+
+  Future<void> _showIssueApprovedDialog(
+    BuildContext context,
+    CashAdvanceEntity a,
+  ) async {
+    final accounts = context
+        .visibleFundAccounts()
+        .where((acc) => acc.currency == a.currency)
+        .toList();
+    if (accounts.isEmpty) {
+      _snack(
+        'You have no active ${a.currency} fund account to pay this advance from.',
+        error: true,
+      );
+      return;
+    }
+    String accountId = accounts.any((acc) => acc.id == a.fundAccountId)
+        ? a.fundAccountId
+        : accounts.first.id;
+    var paymentMethod = 'cash';
+    final today = DateUtils.dateOnly(DateTime.now());
+    final earliest = DateUtils.dateOnly(a.approvedAt ?? today);
+    var issueDate = today;
+    var isSaving = false;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setInner) {
+          final FundAccountEntity account = accounts.firstWhere(
+            (acc) => acc.id == accountId,
+            orElse: () => accounts.first,
+          );
+          final isPetty = account.isPettyCash;
+          final available = isPetty
+              ? PettyBucketSelector.availableFor(account, paymentMethod)
+              : account.currentBalance;
+          final short = a.amount > available + 1e-9;
+
+          return AlertDialog(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            shape: finDialogShape,
+            title: finDialogTitle(
+              'Issue Cash Advance',
+              icon: Icons.payments_outlined,
+            ),
+            content: SizedBox(
+              width: 440.w,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _summaryRow('Employee', a.employeeName),
+                    _summaryRow('Amount', _money(a.amount, a.currency)),
+                    _summaryRow('Purpose', a.purpose),
+                    _summaryRow(
+                      'Approved by',
+                      '${a.approvedBy ?? 'unknown'}'
+                          '${a.approvedAt == null ? '' : ', ${DateFormat('d MMM y').format(a.approvedAt!)}'}',
+                    ),
+                    SizedBox(height: 8.h),
+                    AppDropdownFormField<String>(
+                      initialValue: accountId,
+                      decoration: finDialogInputDecoration(
+                        label: 'Pay From *',
+                        hint: 'Select fund account',
+                        prefixIcon: Icons.account_balance_wallet_outlined,
+                      ),
+                      style: GoogleFonts.inter(
+                        fontSize: 12.sp,
+                        color: FinDT.textPrimary,
+                      ),
+                      items: accounts
+                          .map(
+                            (acc) => DropdownMenuItem(
+                              value: acc.id,
+                              child: Text(
+                                '${acc.name} (${acc.currentBalance.toStringAsFixed(2)} ${acc.currency})',
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: isSaving
+                          ? null
+                          : (v) => setInner(() => accountId = v ?? accountId),
+                    ),
+                    if (isPetty) ...[
+                      SizedBox(height: 12.h),
+                      PettyBucketSelector(
+                        account: account,
+                        selected: paymentMethod,
+                        enabled: !isSaving,
+                        onChanged: (m) => setInner(() => paymentMethod = m),
+                      ),
+                    ],
+                    SizedBox(height: 14.h),
+                    InkWell(
+                      onTap: isSaving || !earliest.isBefore(today)
+                          ? null
+                          : () async {
+                              final picked = await showDatePicker(
+                                context: ctx,
+                                initialDate: issueDate,
+                                firstDate: earliest,
+                                lastDate: today,
+                                builder: (context, child) => Theme(
+                                  data: Theme.of(context).copyWith(
+                                    colorScheme: ColorScheme.light(
+                                      primary: FinDT.brand,
+                                    ),
+                                  ),
+                                  child: child!,
+                                ),
+                              );
+                              if (picked != null) {
+                                setInner(() => issueDate = picked);
+                              }
+                            },
+                      borderRadius: BorderRadius.circular(10.r),
+                      child: InputDecorator(
+                        decoration: finDialogInputDecoration(
+                          label: 'Handed Over On *',
+                          hint: 'Select date',
+                          prefixIcon: Icons.calendar_today_rounded,
+                        ),
+                        child: Text(
+                          DateFormat('dd MMM yyyy').format(issueDate),
+                          style: GoogleFonts.inter(
+                            fontSize: 12.sp,
+                            color: FinDT.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (short) ...[
+                      SizedBox(height: 10.h),
+                      _noteBox(
+                        'Not enough in '
+                        '${isPetty ? PettyBucketSelector.labelFor(paymentMethod) : account.name}: '
+                        '${_money(available, account.currency)} available.',
+                        FinDT.danger,
+                        Icons.error_outline,
+                      ),
+                    ],
+                    if (isPetty) ...[
+                      SizedBox(height: 10.h),
+                      _noteBox(
+                        'Petty cash rules apply: a session must be open for '
+                        'this account, and the date cannot be before that '
+                        'session\'s date.',
+                        FinDT.brand,
+                        Icons.info_outline,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              finDialogCancelButton(ctx, onPressed: isSaving ? () {} : null),
+              finDialogActionButton(
+                onPressed: short
+                    ? () => _snack('Not enough balance to issue this advance',
+                        error: true)
+                    : () async {
+                        final now = DateTime.now();
+                        // Keep the time of day so same-day advances still
+                        // sort in the order they were handed over.
+                        final issuedAt = DateUtils.isSameDay(issueDate, now)
+                            ? now
+                            : DateTime(issueDate.year, issueDate.month,
+                                issueDate.day, now.hour, now.minute, now.second);
+                        final advProv = context.read<CashAdvanceProvider>();
+                        final fundProv = context.read<FundAccountProvider>();
+                        setInner(() => isSaving = true);
+                        try {
+                          await advProv.issueApproved(
+                            advanceId: a.id,
+                            fundAccountId: account.id,
+                            paymentMethod: isPetty ? paymentMethod : null,
+                            issuedAt: issuedAt,
+                            actorName: _actorName,
+                            actorUserId: _actorId,
+                            actorEmployeeId: _user?.employeeId,
+                          );
+                          await fundProv.fetchAllAccounts();
+                          if (ctx.mounted) finSafePop(ctx);
+                          await _notify(
+                            'Advance issued',
+                            '$_actorName handed ${_money(a.amount, a.currency)} '
+                                'to ${a.employeeName} from ${account.name}',
+                            a.id,
+                          );
+                          _snack(
+                            'Issued ${_money(a.amount, a.currency)} to ${a.employeeName}',
+                          );
+                        } catch (e) {
+                          if (ctx.mounted) setInner(() => isSaving = false);
+                          // An expired approval was just closed: show it.
+                          await advProv.load();
+                          _snack('Could not issue: ${_errorText(e)}',
+                              error: true);
+                        }
+                      },
+                label: 'Hand Over Cash',
+                backgroundColor: short ? FinDT.textMuted : FinDT.brand,
+                isLoading: isSaving,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  // ─── Write-off: asked for by the cashier, approved by an Admin ─
+
+  Future<void> _requestWriteOff(
+    BuildContext context,
+    CashAdvanceEntity a,
+  ) async {
+    final reason = await _askReason(
+      title: 'Ask to Write Off?',
+      message:
+          'The remaining ${_money(a.outstanding, a.currency)} for '
+          '${a.employeeName} would be recorded as a loss. An Admin must approve '
+          'it; until then the advance stays open.',
+      label: 'Reason for writing off *',
+      hint: 'e.g. Employee left company, unrecoverable discrepancy',
+      confirmLabel: 'Send to Admin',
+      color: FinDT.danger,
+      icon: Icons.warning_amber_rounded,
+    );
+    if (reason == null || !context.mounted) return;
+    try {
+      await context.read<CashAdvanceProvider>().requestWriteOff(
+            advanceId: a.id,
+            reason: reason,
+            actorName: _actorName,
+            actorUserId: _actorId,
+          );
+      await _notify(
+        'Write-off requested',
+        '$_actorName asked to write off ${_money(a.outstanding, a.currency)} '
+            'for ${a.employeeName}: $reason',
+        a.id,
+      );
+      _snack('Write-off sent to an Admin for approval');
+    } catch (e) {
+      _snack('Could not request write-off: ${_errorText(e)}', error: true);
+    }
+  }
+
+  Future<void> _approveWriteOff(
+    BuildContext context,
+    CashAdvanceEntity a,
+  ) async {
     final confirm = await showFinConfirmationDialog(
       context: context,
-      title: 'Write Off Advance?',
+      title: 'Approve Write-off?',
       message:
-          'Mark remaining ${advance.outstanding.toStringAsFixed(2)} ${advance.currency} for ${advance.employeeName} as an unrecoverable operational loss.',
+          'Write off the remaining ${_money(a.outstanding, a.currency)} for '
+          '${a.employeeName} as an unrecoverable loss. Asked by '
+          '${a.writeOffRequestedBy ?? 'unknown'}: ${a.writeOffReason ?? ''}',
       highlightNote:
           'Cash does NOT return to the fund account. The amount is recorded as an "Advance Write-off" expense and the advance is permanently closed.',
       confirmLabel: 'Write Off as Loss',
       confirmColor: FinDT.danger,
       icon: Icons.warning_amber_rounded,
       iconColor: FinDT.danger,
-      customContent: TextField(
-        controller: reasonCtrl,
-        maxLines: 2,
-        decoration: finDialogInputDecoration(
-          label: 'Reason for Write Off *',
-          hint: 'e.g. Employee left company, unrecoverable discrepancy',
-          prefixIcon: Icons.edit_note_rounded,
-        ),
-        style: GoogleFonts.inter(fontSize: 12.sp, color: FinDT.textPrimary),
-      ),
     );
-
     if (confirm != true || !context.mounted) return;
-
-    if (reasonCtrl.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Reason is required to write off an advance'),
-          backgroundColor: FinDT.danger,
-        ),
-      );
-      return;
-    }
-
-    final user = context.read<AuthProvider>().user;
     try {
-      await context.read<CashAdvanceProvider>().writeOff(
-            advanceId: advance.id,
-            reason: reasonCtrl.text.trim(),
-            actorName: user?.actorLabel ?? 'Admin',
-            actorUserId: user?.id ?? '',
+      await context.read<CashAdvanceProvider>().approveWriteOff(
+            advanceId: a.id,
+            actorName: _actorName,
+            actorUserId: _actorId,
           );
-      if (context.mounted) {
-        context.read<FinanceProvider>().fetchAllExpenses();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Advance marked as written off'),
-            backgroundColor: FinDT.success,
-          ),
-        );
-      }
+      if (!context.mounted) return;
+      context.read<FinanceProvider>().fetchAllExpenses();
+      await _notify(
+        'Advance written off',
+        '$_actorName approved writing off ${_money(a.outstanding, a.currency)} '
+            'for ${a.employeeName}',
+        a.id,
+      );
+      _snack('Advance written off');
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error writing off advance: $e'),
-            backgroundColor: FinDT.danger,
-          ),
-        );
-      }
+      _snack('Could not write off: ${_errorText(e)}', error: true);
+    }
+  }
+
+  Future<void> _rejectWriteOff(
+    BuildContext context,
+    CashAdvanceEntity a,
+  ) async {
+    final reason = await _askReason(
+      title: 'Reject Write-off?',
+      message:
+          'The advance stays open and ${a.employeeName} still owes '
+          '${_money(a.outstanding, a.currency)}.',
+      label: 'Reason for rejecting *',
+      hint: 'e.g. Recover it from salary instead',
+      confirmLabel: 'Reject Write-off',
+      color: FinDT.textSecondary,
+      icon: Icons.block_rounded,
+    );
+    if (reason == null || !context.mounted) return;
+    try {
+      await context.read<CashAdvanceProvider>().rejectWriteOff(
+            advanceId: a.id,
+            reason: reason,
+            actorName: _actorName,
+            actorUserId: _actorId,
+          );
+      await _notify(
+        'Write-off rejected',
+        '$_actorName rejected writing off the advance for ${a.employeeName}: '
+            '$reason',
+        a.id,
+      );
+      _snack('Write-off rejected; the advance stays open');
+    } catch (e) {
+      _snack('Could not reject write-off: ${_errorText(e)}', error: true);
     }
   }
 

@@ -193,6 +193,11 @@ class _FinanceWorkflowPolicyViewState extends State<FinanceWorkflowPolicyView> {
         subtitle: 'Movement, transfers & account setup',
       ),
       _PolicyCategoryItem(
+        title: 'Cash Advances',
+        icon: Icons.payments_outlined,
+        subtitle: 'Request, approve & issue, limits',
+      ),
+      _PolicyCategoryItem(
         title: 'Compliance & Safety Limits',
         icon: Icons.shield_outlined,
         subtitle: 'Receipt thresholds & integrity rules',
@@ -286,6 +291,8 @@ class _FinanceWorkflowPolicyViewState extends State<FinanceWorkflowPolicyView> {
       case 2:
         return _buildFundOperationsSection(finProv, userMgmt, policy);
       case 3:
+        return _buildCashAdvanceSection(finProv, userMgmt, policy);
+      case 4:
         return _buildComplianceSummarySection(finProv, policy);
       default:
         return const SizedBox.shrink();
@@ -1161,23 +1168,6 @@ class _FinanceWorkflowPolicyViewState extends State<FinanceWorkflowPolicyView> {
         SizedBox(height: 12.h),
 
         _buildPermissionConfigCard(
-          title: 'Cash Advance Management',
-          description:
-              'Authorized to issue cash advances to drivers and coordinators and record subsequent settlement deductions.',
-          icon: Icons.payments_outlined,
-          color: const Color(0xFF7C3AED),
-          config: policy.cashAdvanceManagement,
-          allRoles: userMgmt.roles,
-          allUsers: userMgmt.users,
-          onSave: (newConfig) async {
-            final updated = policy.copyWith(cashAdvanceManagement: newConfig);
-            await _savePolicy(
-                finProv, updated, 'Cash advance permission updated');
-          },
-        ),
-        SizedBox(height: 12.h),
-
-        _buildPermissionConfigCard(
           title: 'Salary Finalize (Step 1)',
           description:
               'Authorized to manage the payroll and the monthly external staff list, set each month\'s salary, allowances, leave, deductions and advance recovery, choose the fund account, finalize, reopen, and void paid salaries.',
@@ -1210,6 +1200,319 @@ class _FinanceWorkflowPolicyViewState extends State<FinanceWorkflowPolicyView> {
           },
         ),
       ],
+    );
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════════
+  // CASH ADVANCES: REQUEST → APPROVE → ISSUE
+  // ═════════════════════════════════════════════════════════════════════════════
+
+  Widget _buildCashAdvanceSection(
+    FinanceProvider finProv,
+    UserManagementProvider userMgmt,
+    FinancePolicyEntity policy,
+  ) {
+    return Column(
+      key: const ValueKey('cash_advance_section'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildInfoBanner(
+          title: 'Request → Approve → Issue',
+          message:
+              'An advance is requested, then approved by someone else, and only then '
+              'does the cashier hand over the cash. Money leaves the fund account at '
+              'Issue. Nobody approves an advance they requested or one paid to '
+              'themselves, and the cashier cannot issue an advance to themselves.',
+          icon: Icons.account_tree_outlined,
+        ),
+        SizedBox(height: 12.h),
+        _buildPermissionConfigCard(
+          title: 'Request, Issue & Settle Advances (Cashier)',
+          description:
+              'Authorized to raise advance requests for employees, hand over the cash once a request is approved, record settlements, and ask an Admin to write off an advance.',
+          icon: Icons.payments_outlined,
+          color: const Color(0xFF7C3AED),
+          config: policy.cashAdvanceManagement,
+          allRoles: userMgmt.roles,
+          allUsers: userMgmt.users,
+          onSave: (newConfig) async {
+            final updated = policy.copyWith(cashAdvanceManagement: newConfig);
+            await _savePolicy(
+                finProv, updated, 'Cash advance permission updated');
+          },
+        ),
+        SizedBox(height: 12.h),
+        _buildPermissionConfigCard(
+          title: 'Approve Advance Requests',
+          description:
+              'Authorized to approve or reject advance requests. Write-offs always need an Admin.',
+          icon: Icons.verified_outlined,
+          color: const Color(0xFF16A34A),
+          config: policy.advanceApproval,
+          allRoles: userMgmt.roles,
+          allUsers: userMgmt.users,
+          onSave: (newConfig) async {
+            final updated = policy.copyWith(advanceApproval: newConfig);
+            await _savePolicy(
+                finProv, updated, 'Advance approval permission updated');
+          },
+        ),
+        SizedBox(height: 12.h),
+        _buildAdvanceRulesCard(finProv, policy),
+      ],
+    );
+  }
+
+  Widget _buildAdvanceRulesCard(
+    FinanceProvider finProv,
+    FinancePolicyEntity policy,
+  ) {
+    final f = NumberFormat('#,##0.##', 'en_US');
+    String sar(double v) => '${f.format(v)} SAR';
+    return Container(
+      padding: EdgeInsets.all(16.w),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: FinDT.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.rule_rounded, size: 20.sp, color: FinDT.warning),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  'Advance Limits',
+                  style: GoogleFonts.inter(
+                    fontSize: 13.sp,
+                    fontWeight: FontWeight.w700,
+                    color: FinDT.textPrimary,
+                  ),
+                ),
+              ),
+              ElevatedButton.icon(
+                onPressed: () => _showAdvanceRulesDialog(finProv, policy),
+                icon: Icon(Icons.edit_outlined, size: 14.sp),
+                label: Text(
+                  'Edit Limits',
+                  style: GoogleFonts.inter(
+                      fontSize: 11.sp, fontWeight: FontWeight.w600),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: FinDT.brand,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding:
+                      EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8.r),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 4.h),
+          Text(
+            'What an employee owes counts their open advances, requests not issued yet, and the new advance.',
+            style: GoogleFonts.inter(fontSize: 11.sp, color: FinDT.textSecondary),
+          ),
+          SizedBox(height: 12.h),
+          _buildRuleTile(
+            title: policy.advanceInternalMaxOwed > 0
+                ? 'Internal employees: blocked above ${sar(policy.advanceInternalMaxOwed)}'
+                : 'Internal employees: no limit',
+            subtitle:
+                'A request, approval or issue that would take what they owe above this is refused.',
+            isActive: policy.advanceInternalMaxOwed > 0,
+          ),
+          SizedBox(height: 10.h),
+          _buildRuleTile(
+            title: policy.advanceExternalWarnOwed > 0
+                ? 'External employees: warning above ${sar(policy.advanceExternalWarnOwed)}'
+                : 'External employees: no warning',
+            subtitle:
+                'The requester and the approver see a warning, but can still go ahead.',
+            isActive: policy.advanceExternalWarnOwed > 0,
+          ),
+          SizedBox(height: 10.h),
+          _buildRuleTile(
+            title: policy.advanceExternalMaxOwed > 0
+                ? 'External employees: blocked above ${sar(policy.advanceExternalMaxOwed)}'
+                : 'External employees: no limit',
+            subtitle: 'Refused above this, like the internal limit.',
+            isActive: policy.advanceExternalMaxOwed > 0,
+          ),
+          SizedBox(height: 10.h),
+          _buildRuleTile(
+            title: policy.advanceAdminApprovalAbove > 0
+                ? 'Admin approves above ${sar(policy.advanceAdminApprovalAbove)}'
+                : 'Admin approval limit: off',
+            subtitle:
+                'Above this amount only an Admin can approve. When off, anyone allowed to approve can approve any amount.',
+            isActive: policy.advanceAdminApprovalAbove > 0,
+          ),
+          SizedBox(height: 10.h),
+          _buildRuleTile(
+            title: policy.advanceApprovalExpiryDays > 0
+                ? 'Approval expires after ${policy.advanceApprovalExpiryDays} days'
+                : 'Approvals never expire',
+            subtitle:
+                'An approved advance the cashier has not issued by then is cancelled and must be requested again.',
+            isActive: policy.advanceApprovalExpiryDays > 0,
+          ),
+          SizedBox(height: 10.h),
+          _buildRuleTile(
+            title: 'Write-offs need an Admin',
+            subtitle:
+                'Anyone who manages advances can ask; another Admin must approve before the loss is recorded.',
+            isActive: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAdvanceRulesDialog(
+    FinanceProvider finProv,
+    FinancePolicyEntity policy,
+  ) {
+    final formKey = GlobalKey<FormState>();
+    String fmt(double v) => v.toStringAsFixed(2);
+    final internalCtrl =
+        TextEditingController(text: fmt(policy.advanceInternalMaxOwed));
+    final extWarnCtrl =
+        TextEditingController(text: fmt(policy.advanceExternalWarnOwed));
+    final extMaxCtrl =
+        TextEditingController(text: fmt(policy.advanceExternalMaxOwed));
+    final adminCtrl =
+        TextEditingController(text: fmt(policy.advanceAdminApprovalAbove));
+    final expiryCtrl = TextEditingController(
+        text: policy.advanceApprovalExpiryDays.toString());
+    bool isSaving = false;
+
+    String? validateAmount(String? v) {
+      final n = double.tryParse((v ?? '').trim());
+      if (n == null || n < 0) return 'Enter 0 or more';
+      return null;
+    }
+
+    Widget amountField(
+      TextEditingController ctrl,
+      String label,
+      IconData icon, {
+      String? Function(String?)? validator,
+    }) =>
+        Padding(
+          padding: EdgeInsets.only(bottom: 14.h),
+          child: TextFormField(
+            controller: ctrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+            ],
+            decoration: finDialogInputDecoration(label: label, prefixIcon: icon),
+            style: GoogleFonts.inter(fontSize: 12.sp),
+            validator: validator ?? validateAmount,
+          ),
+        );
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: finDialogShape,
+          title: finDialogTitle('Advance Limits', icon: Icons.rule_rounded),
+          content: SizedBox(
+            width: 440.w,
+            child: Form(
+              key: formKey,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    amountField(
+                      internalCtrl,
+                      'Internal: block when owed goes above (SAR, 0 = no limit)',
+                      Icons.badge_outlined,
+                    ),
+                    amountField(
+                      extWarnCtrl,
+                      'External: warn when owed goes above (SAR, 0 = off)',
+                      Icons.warning_amber_rounded,
+                    ),
+                    amountField(
+                      extMaxCtrl,
+                      'External: block when owed goes above (SAR, 0 = no limit)',
+                      Icons.block_rounded,
+                      validator: (v) {
+                        final base = validateAmount(v);
+                        if (base != null) return base;
+                        final max = double.parse(v!.trim());
+                        final warn =
+                            double.tryParse(extWarnCtrl.text.trim()) ?? 0;
+                        if (max > 0 && warn > max) {
+                          return 'Must be at least the warning amount';
+                        }
+                        return null;
+                      },
+                    ),
+                    amountField(
+                      adminCtrl,
+                      'Admin must approve advances above (SAR, 0 = off)',
+                      Icons.admin_panel_settings_outlined,
+                    ),
+                    TextFormField(
+                      controller: expiryCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: finDialogInputDecoration(
+                        label: 'Approval expires if not issued within (days, 0 = never)',
+                        prefixIcon: Icons.timer_outlined,
+                      ),
+                      style: GoogleFonts.inter(fontSize: 12.sp),
+                      validator: (v) => int.tryParse((v ?? '').trim()) == null
+                          ? 'Enter 0 or more'
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            finDialogCancelButton(ctx, onPressed: isSaving ? () {} : null),
+            finDialogActionButton(
+              onPressed: () async {
+                if (!formKey.currentState!.validate()) return;
+                final updated = policy.copyWith(
+                  advanceInternalMaxOwed: double.parse(internalCtrl.text.trim()),
+                  advanceExternalWarnOwed:
+                      double.parse(extWarnCtrl.text.trim()),
+                  advanceExternalMaxOwed: double.parse(extMaxCtrl.text.trim()),
+                  advanceAdminApprovalAbove:
+                      double.parse(adminCtrl.text.trim()),
+                  advanceApprovalExpiryDays: int.parse(expiryCtrl.text.trim()),
+                );
+                setDialogState(() => isSaving = true);
+                try {
+                  await _savePolicy(finProv, updated, 'Advance limits updated');
+                  if (ctx.mounted) finSafePop(ctx);
+                } catch (_) {
+                  if (ctx.mounted) setDialogState(() => isSaving = false);
+                }
+              },
+              label: 'Save Limits',
+              backgroundColor: FinDT.brand,
+              isLoading: isSaving,
+            ),
+          ],
+        ),
+      ),
     );
   }
 
