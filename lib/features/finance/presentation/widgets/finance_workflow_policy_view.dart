@@ -1222,7 +1222,9 @@ class _FinanceWorkflowPolicyViewState extends State<FinanceWorkflowPolicyView> {
               'An advance is requested, then approved by someone else, and only then '
               'does the cashier hand over the cash. Money leaves the fund account at '
               'Issue. Nobody approves an advance they requested or one paid to '
-              'themselves, and the cashier cannot issue an advance to themselves.',
+              'themselves, and the cashier cannot issue an advance to themselves. '
+              'Admins and Super Admins are exempt: their requests are approved '
+              'straight away.',
           icon: Icons.account_tree_outlined,
         ),
         SizedBox(height: 12.h),
@@ -1367,7 +1369,7 @@ class _FinanceWorkflowPolicyViewState extends State<FinanceWorkflowPolicyView> {
           _buildRuleTile(
             title: 'Write-offs need an Admin',
             subtitle:
-                'Anyone who manages advances can ask; another Admin must approve before the loss is recorded.',
+                'Anyone who manages advances can ask and an Admin approves before the loss is recorded. An Admin\'s own write-off goes through straight away.',
             isActive: true,
           ),
         ],

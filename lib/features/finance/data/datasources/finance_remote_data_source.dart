@@ -3095,13 +3095,16 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         'not waiting for approval',
       );
     }
-    if ((advance.requestedByUserId ?? '').isNotEmpty &&
+    // Admins and Super Admins may approve their own requests.
+    if (!actorIsAdmin &&
+        (advance.requestedByUserId ?? '').isNotEmpty &&
         advance.requestedByUserId == actorUserId) {
       throw StateError(
         'You requested this advance, so someone else must approve it',
       );
     }
-    if ((actorEmployeeId ?? '').isNotEmpty &&
+    if (!actorIsAdmin &&
+        (actorEmployeeId ?? '').isNotEmpty &&
         actorEmployeeId == advance.employeeId) {
       throw StateError(
         'This advance is for you, so someone else must approve it',
@@ -3325,12 +3328,6 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     final advance = await _loadAdvance(advanceId);
     if (!advance.hasPendingWriteOff) {
       throw StateError('No write-off is waiting on this advance');
-    }
-    if ((advance.writeOffRequestedByUserId ?? '').isNotEmpty &&
-        advance.writeOffRequestedByUserId == actorUserId) {
-      throw StateError(
-        'You asked for this write-off, so another Admin must approve it',
-      );
     }
     return writeOffCashAdvance(
       advanceId: advanceId,

@@ -167,9 +167,10 @@ class FinancePermissionService {
     return _check(user, policy.advanceApproval);
   }
 
-  /// Why [user] may not approve [advance], or null when they may: nobody
-  /// approves an advance they requested or one paid to themselves, and
-  /// amounts above the Admin limit need an Admin.
+  /// Why [user] may not approve [advance], or null when they may. Admins and
+  /// Super Admins can always approve, their own requests included. Anyone
+  /// else cannot approve an advance they requested or one paid to themselves,
+  /// and amounts above the Admin limit need an Admin.
   static String? advanceApprovalBlocker({
     required UserEntity? user,
     required FinancePolicyEntity policy,
@@ -179,6 +180,7 @@ class FinancePermissionService {
     if (!canApproveAdvances(user: user, policy: policy)) {
       return 'You are not allowed to approve advances';
     }
+    if (user.isAdmin) return null;
     if ((advance.requestedByUserId ?? '').isNotEmpty &&
         advance.requestedByUserId == user.id) {
       return 'You requested this advance, so someone else must approve it';
@@ -200,15 +202,13 @@ class FinancePermissionService {
     return employeeId.isNotEmpty && employeeId == advance.employeeId;
   }
 
-  /// Can [user] approve the pending write-off on [advance]? Admins only, and
-  /// not the person who asked for it.
+  /// Can [user] approve the pending write-off on [advance]? Any Admin or
+  /// Super Admin, including the one who asked for it.
   static bool canApproveAdvanceWriteOff({
     required UserEntity? user,
     required CashAdvanceEntity advance,
   }) {
-    if (user == null || !user.isAdmin) return false;
-    final requester = advance.writeOffRequestedByUserId ?? '';
-    return requester.isEmpty || requester != user.id;
+    return user != null && user.isAdmin;
   }
 
   /// Can [user] finalize salaries — manage the payroll, set the month's

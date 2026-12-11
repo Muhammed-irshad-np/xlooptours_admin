@@ -247,23 +247,41 @@ void main() {
       );
     });
 
-    test('nobody approves their own request or their own advance', () {
+    test('a non-Admin never approves their own request or own advance', () {
       expect(
         FinancePermissionService.advanceApprovalBlocker(
-          user: admin,
+          user: manager,
           policy: policy,
-          advance: _advance(requestedByUserId: 'boss'),
+          advance: _advance(requestedByUserId: 'm1'),
         ),
         isNotNull,
       );
       expect(
         FinancePermissionService.advanceApprovalBlocker(
-          user: admin,
+          user: manager,
           policy: policy,
-          advance: _advance(employeeId: 'empB', requestedByUserId: 'c1'),
+          advance: _advance(employeeId: 'empM', requestedByUserId: 'c1'),
         ),
         isNotNull,
       );
+    });
+
+    test('Admins and Super Admins need nobody else', () {
+      const superAdmin =
+          UserEntity(id: 'sa', roleId: 'super_admin', employeeId: 'empS');
+      for (final u in [admin, superAdmin]) {
+        expect(
+          FinancePermissionService.advanceApprovalBlocker(
+            user: u,
+            policy: policy,
+            advance: _advance(
+              employeeId: u.employeeId!,
+              requestedByUserId: u.id,
+            ),
+          ),
+          isNull,
+        );
+      }
     });
 
     test('a coordinator cannot approve by default', () {
@@ -298,7 +316,7 @@ void main() {
       );
     });
 
-    test('write-offs: an Admin who did not ask for it', () {
+    test('write-offs: any Admin, including the one who asked', () {
       final pending = _advance(
         writeOffRequestedAt: DateTime(2026, 12, 2),
         writeOffRequestedByUserId: 'boss',
@@ -308,7 +326,7 @@ void main() {
           user: admin,
           advance: pending,
         ),
-        isFalse,
+        isTrue,
       );
       expect(
         FinancePermissionService.canApproveAdvanceWriteOff(
