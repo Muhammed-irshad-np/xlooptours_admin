@@ -139,6 +139,17 @@ class _FinDialogCancelButtonState extends State<_FinDialogCancelButton> {
 
     if (widget.onPressed != null) {
       widget.onPressed!();
+      // A custom callback may not close the dialog: a "Back" step, or the
+      // no-op passed while a save runs. Stay disabled only if the dialog
+      // actually went away, or Cancel is dead for the rest of the dialog
+      // (and a later button reusing this state inherits it).
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final route = ModalRoute.of(context);
+        if (route == null || route.isCurrent) {
+          setState(() => _isDismissed = false);
+        }
+      });
       return;
     }
 

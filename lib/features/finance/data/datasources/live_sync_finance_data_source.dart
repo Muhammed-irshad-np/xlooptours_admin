@@ -665,6 +665,10 @@ class LiveSyncFinanceDataSource implements FinanceRemoteDataSource {
       _announce(_settings, () => inner.deleteExpenseCategory(id));
 
   @override
+  Future<int> countExpensesUsing({required String category, String? type}) =>
+      inner.countExpensesUsing(category: category, type: type);
+
+  @override
   Future<List<FundAccountTypeModel>> getFundAccountTypes() =>
       inner.getFundAccountTypes();
 

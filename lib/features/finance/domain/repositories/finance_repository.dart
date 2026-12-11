@@ -246,6 +246,9 @@ abstract class FinanceRepository {
   Future<void> updateExpenseCategory(ExpenseCategoryEntity category);
   Future<void> deleteExpenseCategory(String id);
 
+  /// How many expenses are filed under [category] (and [type] when given).
+  Future<int> countExpensesUsing({required String category, String? type});
+
   Future<List<FundAccountTypeEntity>> getFundAccountTypes();
   Future<void> insertFundAccountType(FundAccountTypeEntity type);
   Future<void> updateFundAccountType(FundAccountTypeEntity type);
