@@ -942,6 +942,9 @@ class _FundAccountsPageState extends State<FundAccountsPage> {
             ),
             finDialogActionButton(
               onPressed: () async {
+                // A second click before the button redraws as disabled
+                // must not post the adjustment twice.
+                if (isPosting) return;
                 if (!formKey.currentState!.validate()) return;
                 final user = context.read<AuthProvider>().user;
                 final amount = double.parse(amountCtrl.text);
@@ -1498,6 +1501,9 @@ class _FundAccountsPageState extends State<FundAccountsPage> {
               ),
               finDialogActionButton(
                 onPressed: () async {
+                  // A second click before the button redraws as disabled
+                  // must not post the transfer twice.
+                  if (isTransferring) return;
                   if (!formKey.currentState!.validate()) return;
                   final user = context.read<AuthProvider>().user;
                   final from = accounts.firstWhere((a) => a.id == fromId);
@@ -3814,6 +3820,9 @@ class _FundAccountsPageState extends State<FundAccountsPage> {
               ),
               finDialogActionButton(
                 onPressed: () async {
+                  // A second click before the button redraws as disabled
+                  // must not post the deposit/withdrawal twice.
+                  if (isSubmitting) return;
                   if (!formKey.currentState!.validate()) return;
                   final cashAmt = double.tryParse(cashAmountCtrl.text) ?? 0.0;
                   final stcAmt = double.tryParse(stcAmountCtrl.text) ?? 0.0;
