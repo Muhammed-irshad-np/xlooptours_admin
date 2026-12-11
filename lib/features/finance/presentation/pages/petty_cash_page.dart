@@ -26,6 +26,7 @@ import '../../domain/entities/petty_cash_close_request.dart';
 import '../widgets/expense_review_dialog.dart';
 import '../widgets/finance_dialog_helpers.dart';
 import '../widgets/petty_cash_close_dialog.dart';
+import '../widgets/verify_session_review_dialog.dart';
 import 'finance_dashboard_page.dart';
 import 'package:xloop_invoice/core/widgets/app_dropdown.dart';
 
@@ -1250,13 +1251,9 @@ class _PettyCashPageState extends State<PettyCashPage> {
                               return Padding(
                                 padding: EdgeInsets.only(top: 8.h),
                                 child: ElevatedButton.icon(
-                                  onPressed: () {
-                                    if (hasDiscrepancy) {
-                                      _showDiscrepancyResolutionDialog(context, provider, session);
-                                    } else {
-                                      _confirmVerifySession(context, provider, session);
-                                    }
-                                  },
+                                  // Both paths start on the review screen so
+                                  // the verifier sees every expense first.
+                                  onPressed: () => _openVerifyReview(context, provider, session),
                                   icon: Icon(
                                     hasDiscrepancy ? Icons.gavel_rounded : Icons.verified_user_outlined,
                                     size: 13.sp,
@@ -2418,43 +2415,42 @@ class _PettyCashPageState extends State<PettyCashPage> {
     );
   }
 
-  Future<void> _confirmVerifySession(
+  /// Verify & Lock: a review of every expense in the session with the day's
+  /// figures, balanced or not. A balanced day is verified from the review;
+  /// a discrepancy continues to the resolution dialog.
+  Future<void> _openVerifyReview(
     BuildContext context,
     PettyCashProvider provider,
     PettyCashSessionEntity session,
   ) async {
     final user = context.read<AuthProvider>().user;
-    await showFinConfirmationDialog(
+    final account =
+        context.read<FundAccountProvider>().getAccountById(session.fundAccountId);
+    final outcome = await showVerifySessionReviewDialog(
       context: context,
-      title: 'Verify & Lock Day?',
-      message: session.varianceCorrected &&
-              (session.cashDiscrepancy.abs() >= 0.005 ||
-                  session.stcPayDiscrepancy.abs() >= 0.005)
-          ? 'Confirm closing ${session.closingBalance.toStringAsFixed(2)} SAR. '
-              'The total matched; Cash and STC Pay were re-split to the count '
-              '(Cash ${session.cashDiscrepancy >= 0 ? '+' : ''}${session.cashDiscrepancy.toStringAsFixed(2)}, '
-              'STC Pay ${session.stcPayDiscrepancy >= 0 ? '+' : ''}${session.stcPayDiscrepancy.toStringAsFixed(2)}).'
-          : 'Confirm closing ${session.closingBalance.toStringAsFixed(2)} SAR (discrepancy: ${session.discrepancy?.toStringAsFixed(2) ?? "0.00"}).',
-      highlightNote: 'This LOCKS the day — no further deposits, withdrawals, or expense payments can be posted to this fund for this calendar day.',
-      confirmLabel: 'Verify & Lock',
-      confirmColor: FinDT.success,
-      icon: Icons.verified_user_outlined,
-      onConfirm: () async {
-        await provider.verifySession(
-          sessionId: session.id,
-          verifiedBy: user?.actorLabel ?? 'Unknown',
-          verifiedByUserId: user?.id,
-        );
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Day verified and locked'),
-              backgroundColor: FinDT.success,
-            ),
-          );
-        }
-      },
+      session: session,
+      accountName: account?.name ?? 'Petty Cash Drawer',
+      items: provider.getSessionExpenses(session),
+      onVerify: () => provider.verifySession(
+        sessionId: session.id,
+        verifiedBy: user?.actorLabel ?? 'Unknown',
+        verifiedByUserId: user?.id,
+      ),
     );
+    if (!context.mounted) return;
+    switch (outcome) {
+      case VerifyReviewOutcome.verified:
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Day verified and locked'),
+            backgroundColor: FinDT.success,
+          ),
+        );
+      case VerifyReviewOutcome.resolveDiscrepancy:
+        await _showDiscrepancyResolutionDialog(context, provider, session);
+      case null:
+        break;
+    }
   }
 
   void _showSessionExpensesDialog(

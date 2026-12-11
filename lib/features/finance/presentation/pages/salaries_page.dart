@@ -2349,16 +2349,16 @@ class _SalariesPageState extends State<SalariesPage> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setInner) {
-          // Petty cash wallets track physical cash and STC Pay separately, so
-          // the payer says which one the money came out of.
-          final usesBuckets = account.isPettyCash ||
-              account.cashBalance > 0 ||
-              account.stcPayBalance > 0;
+          // Only petty cash wallets track physical cash and STC Pay
+          // separately, so only there does the payer say which one the money
+          // came out of. Any other account (bank, External Payroll…) pays from
+          // its total, even if old cash/STC amounts are still recorded on it.
+          final usesBuckets = account.isPettyCash;
           final effectiveMethod = usesBuckets ? paymentMethod : 'bank';
           // Mirrors the server's bucket resolution: a wallet whose cash and
           // STC buckets are both empty is spent from the total balance.
-          final usesSplitBalances =
-              account.cashBalance > 0 || account.stcPayBalance > 0;
+          final usesSplitBalances = usesBuckets &&
+              (account.cashBalance > 0 || account.stcPayBalance > 0);
           final bucketBalance = !usesSplitBalances
               ? account.currentBalance
               : switch (effectiveMethod) {

@@ -539,6 +539,13 @@ class FakeFinanceRepository implements FinanceRepository {
   Future<void> deleteExpenseCategory(String id) async {}
 
   @override
+  Future<int> countExpensesUsing({
+    required String category,
+    String? type,
+  }) async =>
+      0;
+
+  @override
   Future<List<FundAccountTypeEntity>> getFundAccountTypes() async =>
       FundAccountTypeEntity.defaultTypes;
 

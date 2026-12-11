@@ -579,6 +579,10 @@ class FinanceRepositoryImpl implements FinanceRepository {
       remoteDataSource.deleteExpenseCategory(id);
 
   @override
+  Future<int> countExpensesUsing({required String category, String? type}) =>
+      remoteDataSource.countExpensesUsing(category: category, type: type);
+
+  @override
   Future<List<FundAccountTypeEntity>> getFundAccountTypes() async {
     return List.from(await remoteDataSource.getFundAccountTypes());
   }

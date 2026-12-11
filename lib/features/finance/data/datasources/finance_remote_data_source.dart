@@ -316,6 +316,11 @@ abstract class FinanceRemoteDataSource {
   Future<void> updateExpenseCategory(ExpenseCategoryModel category);
   Future<void> deleteExpenseCategory(String id);
 
+  /// How many expenses (any status) are filed under [category], or under
+  /// [type] within it when given. Names are matched as text, the way
+  /// expenses store them.
+  Future<int> countExpensesUsing({required String category, String? type});
+
   // Account Types
   Future<List<FundAccountTypeModel>> getFundAccountTypes();
   Future<void> insertFundAccountType(FundAccountTypeModel type);
@@ -4377,6 +4382,40 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
   @override
   Future<void> deleteExpenseCategory(String id) async {
     await firestore.collection('expense_categories').doc(id).delete();
+  }
+
+  @override
+  Future<int> countExpensesUsing({
+    required String category,
+    String? type,
+  }) async {
+    // Expenses keep the name as typed at the time, so older rows may differ
+    // in case or spacing from the master record.
+    List<String> variants(String s) {
+      final t = s.trim();
+      return {s, t, t.toUpperCase(), t.toLowerCase()}
+          .where((v) => v.isNotEmpty)
+          .toList();
+    }
+
+    if (type == null) {
+      final agg = await _expenses
+          .where('expenseCategory', whereIn: variants(category))
+          .count()
+          .get();
+      return agg.count ?? 0;
+    }
+    // A type name can repeat across categories, so match the category here.
+    final snap =
+        await _expenses.where('expenseType', whereIn: variants(type)).get();
+    final cat = category.trim().toLowerCase();
+    return snap.docs
+        .where((d) =>
+            ((d.data()['expenseCategory'] as String?) ?? '')
+                .trim()
+                .toLowerCase() ==
+            cat)
+        .length;
   }
 
   // ─── Account Types ──────────────────────────────────────────
