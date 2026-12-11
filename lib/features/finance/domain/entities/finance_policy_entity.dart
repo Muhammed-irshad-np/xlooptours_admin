@@ -198,9 +198,10 @@ class FinancePolicyEntity extends Equatable {
       allowedRoles: ['manager', 'finance', 'admin', 'super_admin'],
     ),
     this.advanceAdminApprovalAbove = 0,
-    this.advanceInternalMaxOwed = 500,
-    this.advanceExternalWarnOwed = 5000,
-    this.advanceExternalMaxOwed = 10000,
+    // No limits unless an Admin sets them in Workflow Policy.
+    this.advanceInternalMaxOwed = 0,
+    this.advanceExternalWarnOwed = 0,
+    this.advanceExternalMaxOwed = 0,
     this.advanceApprovalExpiryDays = 7,
     this.salaryManagement = const WorkflowPermissionConfig(
       allowedRoles: ['finance', 'admin', 'super_admin'],
@@ -460,11 +461,11 @@ class FinancePolicyEntity extends Equatable {
       advanceAdminApprovalAbove:
           (json['advanceAdminApprovalAbove'] as num?)?.toDouble() ?? 0,
       advanceInternalMaxOwed:
-          (json['advanceInternalMaxOwed'] as num?)?.toDouble() ?? 500,
+          (json['advanceInternalMaxOwed'] as num?)?.toDouble() ?? 0,
       advanceExternalWarnOwed:
-          (json['advanceExternalWarnOwed'] as num?)?.toDouble() ?? 5000,
+          (json['advanceExternalWarnOwed'] as num?)?.toDouble() ?? 0,
       advanceExternalMaxOwed:
-          (json['advanceExternalMaxOwed'] as num?)?.toDouble() ?? 10000,
+          (json['advanceExternalMaxOwed'] as num?)?.toDouble() ?? 0,
       advanceApprovalExpiryDays:
           (json['advanceApprovalExpiryDays'] as num?)?.toInt() ?? 7,
       salaryManagement: json['salaryManagement'] != null

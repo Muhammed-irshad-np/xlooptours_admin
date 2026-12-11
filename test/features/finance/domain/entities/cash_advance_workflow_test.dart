@@ -208,13 +208,10 @@ void main() {
   });
 
   group('FinancePolicyEntity advance rules', () {
-    test('defaults match what the boss agreed', () {
+    test('no owed limits by default', () {
       const p = FinancePolicyEntity();
-      expect(p.advanceOwedLimits('internal'), (blockAbove: 500.0, warnAbove: 0.0));
-      expect(
-        p.advanceOwedLimits('external'),
-        (blockAbove: 10000.0, warnAbove: 5000.0),
-      );
+      expect(p.advanceOwedLimits('internal'), (blockAbove: 0.0, warnAbove: 0.0));
+      expect(p.advanceOwedLimits('external'), (blockAbove: 0.0, warnAbove: 0.0));
       expect(p.advanceApprovalExpiryDays, 7);
       expect(p.advanceNeedsAdmin(1000000), isFalse);
       expect(p.cashAdvanceManagement.allowedRoles, contains('coordinator'));
@@ -222,7 +219,8 @@ void main() {
 
     test('older saved policies get the defaults', () {
       final p = FinancePolicyEntity.fromJson({'blockSelfApprove': true});
-      expect(p.advanceInternalMaxOwed, 500);
+      expect(p.advanceInternalMaxOwed, 0);
+      expect(p.advanceExternalMaxOwed, 0);
       expect(p.advanceApproval.allowedRoles, contains('manager'));
       final back = FinancePolicyEntity.fromJson(
         p.copyWith(advanceAdminApprovalAbove: 2000).toJson(),
