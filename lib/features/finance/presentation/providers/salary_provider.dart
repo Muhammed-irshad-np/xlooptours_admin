@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'quiet_refresh.dart';
 import '../../domain/entities/salary_entity.dart';
 import '../../domain/usecases/salary_usecases.dart';
 
@@ -113,6 +114,23 @@ class SalaryProvider with ChangeNotifier {
     }
     return null;
   }
+
+  final _quiet = QuietRefresh();
+
+  /// Reloads the selected month without a spinner, after another device
+  /// changed salaries.
+  Future<void> refreshQuietly() => _quiet.run(() async {
+        final period = _period;
+        final results = await Future.wait([
+          getSalaryStructuresUseCase(),
+          getSalaryPaymentsUseCase(period: period),
+        ]);
+        // The user may have moved to another month while this loaded.
+        if (_period != period) return;
+        _structures = results[0] as List<SalaryStructureEntity>;
+        _payments = results[1] as List<SalaryPaymentEntity>;
+        notifyListeners();
+      });
 
   Future<void> load({String? period}) async {
     _isLoading = true;

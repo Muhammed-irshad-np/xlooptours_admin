@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'quiet_refresh.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../domain/entities/expense_entity.dart';
 import '../../domain/entities/expense_category_entity.dart';
@@ -276,6 +277,45 @@ class FinanceProvider with ChangeNotifier {
 
   /// Major-unit convenience for UI display.
   double get totalFilteredAmount => totalFilteredAmountMinor / 100.0;
+
+  final _quietExpenses = QuietRefresh();
+  final _quietSettings = QuietRefresh();
+
+  /// Reloads the expenses on screen without a spinner, after another
+  /// device changed them. Keeps the same date range, or as many rows as
+  /// were already loaded page by page.
+  Future<void> refreshExpensesQuietly() => _quietExpenses.run(() async {
+        if (_dateFrom != null && _dateTo != null) {
+          final from = _dateFrom!, to = _dateTo!;
+          final list = await getExpensesByDateRangeUseCase(from, to);
+          // The user may have changed the range while this loaded.
+          if (_dateFrom != from || _dateTo != to) return;
+          _expenses = list;
+        } else {
+          final loaded = _expenses.length;
+          final (page, cursor) = await financeRepository.getExpensesPage(
+            pageSize: loaded > 150 ? loaded : 150,
+          );
+          if (_dateFrom != null) return;
+          _expenses = page;
+          _lastCursor = cursor;
+          _hasMore = cursor != null;
+        }
+        _outstandingExpenses =
+            await financeRepository.getOutstandingExpenses();
+        notifyListeners();
+      });
+
+  /// Reloads categories and the finance policy without a spinner.
+  Future<void> refreshSettingsQuietly() => _quietSettings.run(() async {
+        final results = await Future.wait([
+          getExpenseCategoriesUseCase(),
+          financeRepository.getFinancePolicy(),
+        ]);
+        _categories = results[0] as List<ExpenseCategoryEntity>;
+        _policy = results[1] as FinancePolicyEntity;
+        notifyListeners();
+      });
 
   Future<void> fetchAllExpenses() async {
     _isLoading = true;

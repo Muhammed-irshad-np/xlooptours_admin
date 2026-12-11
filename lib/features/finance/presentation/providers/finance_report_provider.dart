@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'quiet_refresh.dart';
 
 import '../../domain/entities/expense_entity.dart';
 import '../../domain/entities/finance_report.dart';
@@ -41,6 +42,21 @@ class FinanceReportProvider with ChangeNotifier {
 
   /// Accounts the current user may report on.
   List<FundAccountEntity> get accounts => _accounts;
+
+  final _quiet = QuietRefresh();
+
+  /// Reloads the report data without a spinner, after another device
+  /// changed expenses or the ledger. Does nothing before the first [load].
+  Future<void> refreshQuietly() => _quiet.run(() async {
+        if (!_hasLoaded) return;
+        final results = await Future.wait([
+          getAllTransactionsUseCase(),
+          getAllExpensesUseCase(),
+        ]);
+        _transactions = results[0] as List<FundTransactionEntity>;
+        _expenses = results[1] as List<ExpenseEntity>;
+        _invalidate();
+      });
 
   Future<void> load() async {
     _isLoading = true;

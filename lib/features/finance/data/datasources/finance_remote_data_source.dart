@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:xloop_invoice/core/utils/upload_progress.dart';
 import 'package:image_picker/image_picker.dart';
@@ -356,6 +357,116 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
   DocumentReference<Map<String, dynamic>> get _policyDoc =>
       firestore.collection('finance_settings').doc('policy');
 
+  // ─── Concurrency guards ─────────────────────────────────────
+  //
+  // Several people work the finance module at once, each on their own
+  // device. An action checks a record (its status, what is still owed) and
+  // then writes, and someone else can act in between: both see "pending",
+  // both pay. Two guards close that gap:
+  //
+  //  * [_writeIfStill] re-checks the record inside a transaction and writes
+  //    only if it still passes. For actions that change one record at once.
+  //  * [_claim] marks a record as being worked on, for actions that post to
+  //    the ledger in several steps (pay a salary, issue an advance). A
+  //    second attempt finds the mark and stops instead of paying twice.
+
+  /// Field holding a [_claim]: `{id, by, action, at}`.
+  static const _claimField = 'processing';
+
+  /// A claim older than this is treated as abandoned (the browser closed
+  /// mid-way), so the record does not stay blocked.
+  static const _claimTtl = Duration(minutes: 3);
+
+  /// Who holds the live claim on [data], or null when nobody does.
+  String? _claimHolder(Map<String, dynamic>? data, {String? except}) {
+    final claim = data?[_claimField];
+    if (claim is! Map) return null;
+    if (except != null && claim['id'] == except) return null;
+    final at = DateTime.tryParse('${claim['at'] ?? ''}');
+    if (at == null || DateTime.now().difference(at) > _claimTtl) return null;
+    final by = '${claim['by'] ?? ''}'.trim();
+    return by.isEmpty ? 'Someone else' : by;
+  }
+
+  /// Re-reads [ref] in a transaction and runs [write] only when nobody holds
+  /// a claim on it (other than [ownClaim]) and [conflict] finds nothing
+  /// wrong with the fresh data. [conflict] gets null when the document does
+  /// not exist, and returns the message to show, or null to go ahead.
+  Future<void> _writeIfStill(
+    DocumentReference<Map<String, dynamic>> ref, {
+    required String? Function(Map<String, dynamic>? data) conflict,
+    required void Function(Transaction txn, Map<String, dynamic>? data) write,
+    String? ownClaim,
+  }) async {
+    // On Flutter web an error thrown inside runTransaction loses its
+    // message, so the transaction returns the problem ('' when none) and it
+    // is thrown out here.
+    final problem = await firestore.runTransaction<String>((txn) async {
+      final snap = await txn.get(ref);
+      final data = snap.exists ? snap.data() : null;
+      final holder = _claimHolder(data, except: ownClaim);
+      if (holder != null) {
+        return '$holder is working on this right now. '
+            'Wait a moment, then try again.';
+      }
+      final issue = conflict(data);
+      if (issue != null) return issue;
+      write(txn, data);
+      return '';
+    });
+    if (problem.isNotEmpty) throw StateError(problem);
+  }
+
+  /// Marks [ref] as being worked on by [actorName] for [action], once
+  /// [conflict] passes on a fresh read (see [_writeIfStill]). Returns the
+  /// claim id: hand it to [_release] in a `finally`.
+  Future<String> _claim(
+    DocumentReference<Map<String, dynamic>> ref, {
+    required String action,
+    required String actorName,
+    required String? Function(Map<String, dynamic>? data) conflict,
+  }) async {
+    final id = _uuid.v4();
+    await _writeIfStill(
+      ref,
+      conflict: conflict,
+      write: (txn, _) => txn.update(ref, {
+        _claimField: {
+          'id': id,
+          'by': actorName,
+          'action': action,
+          'at': DateTime.now().toIso8601String(),
+        },
+      }),
+    );
+    return id;
+  }
+
+  /// Removes claim [claimId] from [ref], if it is still there.
+  Future<void> _release(
+    DocumentReference<Map<String, dynamic>> ref,
+    String claimId,
+  ) async {
+    try {
+      await firestore.runTransaction<String>((txn) async {
+        final snap = await txn.get(ref);
+        final claim = snap.data()?[_claimField];
+        if (claim is Map && claim['id'] == claimId) {
+          txn.update(ref, {_claimField: FieldValue.delete()});
+        }
+        return '';
+      });
+    } catch (e) {
+      // The claim lapses on its own after [_claimTtl].
+      debugPrint('Could not release claim on ${ref.path}: $e');
+    }
+  }
+
+  /// Message for a record another device changed after this one read it.
+  static String _changedMeanwhile(String what, String nowStatus) =>
+      'Someone else just changed this $what: it is now $nowStatus. '
+      'Nothing was saved.';
+
   /// Last issued ledger number for `fund_transactions` (TXN-xxxxx).
   DocumentReference<Map<String, dynamic>> get _txReferenceCounter =>
       _counters.doc('fund_transaction_reference');
@@ -467,16 +578,24 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
 
   @override
   Future<void> updateExpense(ExpenseModel expense) async {
-    // Only allow field updates for non-posted expenses at data layer when status is editable.
-    final existing = await getExpenseById(expense.id);
-    if (existing != null && !existing.status.canEdit) {
-      throw StateError(
-        'Cannot edit expense in status ${existing.status.name}. Void or reverse instead.',
-      );
-    }
-    await _expenses
-        .doc(expense.id)
-        .set(_stripNulls(expense.toJson()), SetOptions(merge: true));
+    // Only drafts and pending expenses can change. Checked again at the
+    // moment of writing, in case someone approved it meanwhile.
+    final ref = _expenses.doc(expense.id);
+    await _writeIfStill(
+      ref,
+      conflict: (data) {
+        if (data == null) return null;
+        final status = ExpenseModel.fromJson(data).status;
+        if (status.canEdit) return null;
+        return 'This expense is ${status.displayName.toLowerCase()} now, so '
+            'it can no longer be edited. Void or reverse it instead.';
+      },
+      write: (txn, _) => txn.set(
+        ref,
+        _stripNulls(expense.toJson()),
+        SetOptions(merge: true),
+      ),
+    );
   }
 
   @override
@@ -488,7 +607,21 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         'Cannot delete posted/closed expense. Void it instead.',
       );
     }
-    await _expenses.doc(id).delete();
+    // Deleting an expense someone is approving right now would leave its
+    // ledger payment behind, so the status is checked again as it goes.
+    final ref = _expenses.doc(id);
+    await _writeIfStill(
+      ref,
+      conflict: (data) {
+        if (data == null) return null;
+        final status = ExpenseModel.fromJson(data).status;
+        if (status.canHardDelete) return null;
+        return _changedMeanwhile('expense', status.displayName.toLowerCase());
+      },
+      write: (txn, data) {
+        if (data != null) txn.delete(ref);
+      },
+    );
     await _writeAudit(
       action: 'expense.delete_draft',
       entityType: 'expense',
@@ -830,7 +963,18 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       rejectionReason: reason,
       updatedAt: now,
     );
-    await _expenses.doc(expenseId).update(ExpenseModel.fromEntity(updated).toJson());
+    final ref = _expenses.doc(expenseId);
+    await _writeIfStill(
+      ref,
+      conflict: (data) {
+        if (data == null) return 'Expense not found';
+        final status = ExpenseModel.fromJson(data).status;
+        if (status.canReject) return null;
+        return _changedMeanwhile('expense', status.displayName.toLowerCase());
+      },
+      write: (txn, _) =>
+          txn.update(ref, ExpenseModel.fromEntity(updated).toJson()),
+    );
     await _writeAudit(
       action: 'expense.reject',
       entityType: 'expense',
@@ -1510,18 +1654,40 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
 
     // Snapshot live balances from the ledger inside a transaction so the
     // opening balance cannot be tampered with by the client.
-    await firestore.runTransaction((txn) async {
-      final lockId = DayLockEntity.lockId(session.fundAccountId, session.date);
+    //
+    // Two people can open the same register at the same moment, and a
+    // transaction cannot run the session query above. So the day also has
+    // one slot document, `petty_cash_day_slots/<account>_<day>`, that the
+    // transaction reads and takes: the second opener finds it taken.
+    final lockId = DayLockEntity.lockId(session.fundAccountId, session.date);
+    final slotRef = firestore.collection('petty_cash_day_slots').doc(lockId);
+    // Errors are returned, not thrown: on Flutter web an error thrown inside
+    // runTransaction loses its message.
+    final problem = await firestore.runTransaction<String>((txn) async {
       final lockSnap = await txn.get(_dayLocks.doc(lockId));
       if (lockSnap.exists) {
-        throw StateError('Day is already locked for this account');
+        return 'Day is already locked for this account';
       }
 
       final sessionRef = firestore
           .collection('petty_cash_sessions')
           .doc(session.id);
 
-      // Re-check for sessions for this day inside the transaction (race guard).
+      final slotSnap = await txn.get(slotRef);
+      final slotSessionId = slotSnap.data()?['sessionId'] as String?;
+      if (slotSessionId != null && slotSessionId != session.id) {
+        // A slot whose session was deleted since does not block the day.
+        final holder = await txn.get(
+          firestore.collection('petty_cash_sessions').doc(slotSessionId),
+        );
+        if (holder.exists) {
+          return 'A register was just opened for this day by '
+              '${slotSnap.data()?['openedBy'] ?? 'someone else'}.';
+        }
+      }
+
+      // Re-check for sessions for this day (covers days opened before the
+      // slot documents existed).
       final existing = await firestore
           .collection('petty_cash_sessions')
           .where('fundAccountId', isEqualTo: session.fundAccountId)
@@ -1529,18 +1695,18 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       for (final doc in existing.docs) {
         final s = PettyCashSessionModel.fromJson(doc.data());
         final sDay = DateTime(s.date.year, s.date.month, s.date.day);
-        if (sDay == targetDay) {
-          throw StateError('A session already exists for this date');
+        if (sDay == targetDay && s.id != session.id) {
+          return 'A session already exists for this date';
         }
       }
 
       final accSnap = await txn.get(_accounts.doc(session.fundAccountId));
       if (!accSnap.exists || accSnap.data() == null) {
-        throw StateError('Fund account not found');
+        return 'Fund account not found';
       }
       final account = FundAccountModel.fromJson(accSnap.data()!);
       if (!account.isActive) {
-        throw StateError('Fund account is inactive');
+        return 'Fund account is inactive';
       }
 
       // Override client-supplied opening balances with the authoritative
@@ -1554,7 +1720,16 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       );
 
       txn.set(sessionRef, snapshotted.toJson());
+      txn.set(slotRef, {
+        'sessionId': session.id,
+        'fundAccountId': session.fundAccountId,
+        'day': DayLockEntity.dayKeyFrom(session.date),
+        'openedBy': session.openedBy,
+        'openedAt': DateTime.now().toIso8601String(),
+      });
+      return '';
     });
+    if (problem.isNotEmpty) throw StateError(problem);
 
     await _writeAudit(
       action: 'petty_cash.open',
@@ -2438,6 +2613,57 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     if (total <= 0) {
       throw ArgumentError('Settle amount must be positive');
     }
+    // Hold the advance while money moves, so two people settling it at once
+    // cannot both take the same outstanding amount.
+    final advanceRef = _advances.doc(advanceId);
+    final claim = await _claim(
+      advanceRef,
+      action: 'settle',
+      actorName: actorName,
+      conflict: (data) {
+        if (data == null) return 'Advance not found';
+        final current = CashAdvanceModel.fromJson(data);
+        if (!current.isOpen) {
+          return 'This advance is '
+              '${current.status.displayName.toLowerCase()}, not open';
+        }
+        if (total > current.outstanding + 1e-9) {
+          return 'Settle amount exceeds outstanding ${current.outstanding}';
+        }
+        return null;
+      },
+    );
+    try {
+      return await _settleClaimedAdvance(
+        advanceId: advanceId,
+        settleAmountMajor: settleAmountMajor,
+        spentExpenses: spentExpenses,
+        spentTotal: spentTotal,
+        total: total,
+        actorName: actorName,
+        actorUserId: actorUserId,
+        returnToFund: returnToFund,
+        returnToAccountId: returnToAccountId,
+        returnPaymentMethod: returnPaymentMethod,
+      );
+    } finally {
+      await _release(advanceRef, claim);
+    }
+  }
+
+  /// [settleCashAdvance] once the advance is claimed.
+  Future<CashAdvanceModel> _settleClaimedAdvance({
+    required String advanceId,
+    required double settleAmountMajor,
+    required List<ExpenseEntity> spentExpenses,
+    required double spentTotal,
+    required double total,
+    required String actorName,
+    required String actorUserId,
+    required bool returnToFund,
+    String? returnToAccountId,
+    String? returnPaymentMethod,
+  }) async {
     final snap = await _advances.doc(advanceId).get();
     if (!snap.exists || snap.data() == null) {
       throw StateError('Advance not found');
@@ -2646,10 +2872,28 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       cashAdvanceId: advance.id,
     );
 
-    final batch = firestore.batch();
-    batch.set(_expenses.doc(expense.id), _stripNulls(expense.toJson()));
-    batch.update(_advances.doc(advanceId), _stripNulls(updated.toJson()));
-    await batch.commit();
+    // Written only if nobody settled or wrote off this advance meanwhile,
+    // so the loss is booked once and for the amount really left.
+    final advanceRef = _advances.doc(advanceId);
+    await _writeIfStill(
+      advanceRef,
+      conflict: (data) {
+        if (data == null) return 'Advance not found';
+        final current = CashAdvanceModel.fromJson(data);
+        if (current.isOpen &&
+            (current.settledAmount - advance.settledAmount).abs() < 1e-9) {
+          return null;
+        }
+        return _changedMeanwhile(
+          'advance',
+          current.status.displayName.toLowerCase(),
+        );
+      },
+      write: (txn, _) {
+        txn.set(_expenses.doc(expense.id), _stripNulls(expense.toJson()));
+        txn.update(advanceRef, _stripNulls(updated.toJson()));
+      },
+    );
     await _writeAudit(
       action: 'advance.write_off',
       entityType: 'cash_advance',
@@ -2671,15 +2915,31 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     return CashAdvanceModel.fromJson(snap.data()!);
   }
 
+  /// Saves [advance]. With [stillValid], the save only goes through if the
+  /// stored advance, read again at the moment of writing, still passes it:
+  /// it returns null to go ahead or the problem to show. Without it the
+  /// advance is written as is (a new request).
   Future<CashAdvanceModel> _saveAdvance(
     CashAdvanceEntity advance, {
     required String action,
     required String actorName,
     required String actorUserId,
     String? detail,
+    String? Function(CashAdvanceModel current)? stillValid,
   }) async {
     final model = CashAdvanceModel.fromEntity(advance);
-    await _advances.doc(model.id).set(_stripNulls(model.toJson()));
+    final ref = _advances.doc(model.id);
+    if (stillValid == null) {
+      await ref.set(_stripNulls(model.toJson()));
+    } else {
+      await _writeIfStill(
+        ref,
+        conflict: (data) => data == null
+            ? 'Advance not found'
+            : stillValid(CashAdvanceModel.fromJson(data)),
+        write: (txn, _) => txn.set(ref, _stripNulls(model.toJson())),
+      );
+    }
     await _writeAudit(
       action: action,
       entityType: 'cash_advance',
@@ -2690,6 +2950,18 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     );
     return model;
   }
+
+  /// [stillValid] check for [_saveAdvance]: the advance must still pass
+  /// [ok], as it did when the action read it.
+  static String? Function(CashAdvanceModel) _advanceStill(
+    bool Function(CashAdvanceModel current) ok,
+  ) =>
+      (current) => ok(current)
+          ? null
+          : _changedMeanwhile(
+              'advance',
+              current.status.displayName.toLowerCase(),
+            );
 
   void _requireReason(String reason, String what) {
     if (reason.trim().isEmpty) {
@@ -2711,6 +2983,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         action: 'advance.expire',
         actorName: 'System',
         actorUserId: '',
+        stillValid: _advanceStill((c) => c.isAwaitingIssue),
       );
 
   /// The employee's employment type ('internal' / 'external'), after checking
@@ -2849,6 +3122,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       action: 'advance.approve',
       actorName: actorName,
       actorUserId: actorUserId,
+      stillValid: _advanceStill((c) => c.isAwaitingApproval),
       detail: '${advance.amount} for ${advance.employeeName}',
     );
   }
@@ -2878,6 +3152,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       action: 'advance.reject',
       actorName: actorName,
       actorUserId: actorUserId,
+      stillValid: _advanceStill((c) => c.isAwaitingApproval),
       detail: reason.trim(),
     );
   }
@@ -2907,6 +3182,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       action: 'advance.cancel',
       actorName: actorName,
       actorUserId: actorUserId,
+      stillValid: _advanceStill((c) => c.status.isInWorkflow),
       detail: reason.trim(),
     );
   }
@@ -2964,18 +3240,40 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     // Other advances may have been issued since this one was approved.
     await _assertAdvanceOwedLimit(advance: advance, policy: policy);
 
-    return issueCashAdvance(
-      advance: CashAdvanceModel.fromEntity(
-        advance.copyWith(
-          fundAccountId: account.id,
-          fundAccountName: account.name,
-          issuedBy: actorName,
-          issuedByUserId: actorUserId,
-          issuedAt: issuedAt,
-          paymentMethod: account.isPettyCash ? paymentMethod ?? 'cash' : null,
-        ),
-      ),
+    // Hold the advance while the cash leaves the fund, so a second cashier
+    // pressing Issue at the same time cannot pay it out again.
+    final ref = _advances.doc(advanceId);
+    final claim = await _claim(
+      ref,
+      action: 'issue',
+      actorName: actorName,
+      conflict: (data) {
+        if (data == null) return 'Advance not found';
+        final current = CashAdvanceModel.fromJson(data);
+        if (current.isAwaitingIssue) return null;
+        return _changedMeanwhile(
+          'advance',
+          current.status.displayName.toLowerCase(),
+        );
+      },
     );
+    try {
+      return await issueCashAdvance(
+        advance: CashAdvanceModel.fromEntity(
+          advance.copyWith(
+            fundAccountId: account.id,
+            fundAccountName: account.name,
+            issuedBy: actorName,
+            issuedByUserId: actorUserId,
+            issuedAt: issuedAt,
+            paymentMethod:
+                account.isPettyCash ? paymentMethod ?? 'cash' : null,
+          ),
+        ),
+      );
+    } finally {
+      await _release(ref, claim);
+    }
   }
 
   @override
@@ -3006,6 +3304,9 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       action: 'advance.write_off_request',
       actorName: actorName,
       actorUserId: actorUserId,
+      stillValid: (c) => c.hasPendingWriteOff
+          ? 'A write-off is already waiting for an Admin'
+          : _advanceStill((c) => c.isOpen)(c),
       detail: 'outstanding=${advance.outstanding} reason=${reason.trim()}',
     );
   }
@@ -3054,13 +3355,23 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
           '${advance.writeOffReason ?? ''})',
     ].join('\n');
     // update, not set: the cleared fields must be deleted from the document.
-    await _advances.doc(advanceId).update({
-      'notes': note,
-      'writeOffRequestedBy': FieldValue.delete(),
-      'writeOffRequestedByUserId': FieldValue.delete(),
-      'writeOffRequestedAt': FieldValue.delete(),
-      'writeOffReason': FieldValue.delete(),
-    });
+    final ref = _advances.doc(advanceId);
+    await _writeIfStill(
+      ref,
+      conflict: (data) {
+        if (data == null) return 'Advance not found';
+        if (CashAdvanceModel.fromJson(data).hasPendingWriteOff) return null;
+        return 'This write-off was just approved or rejected by someone '
+            'else. Nothing was saved.';
+      },
+      write: (txn, _) => txn.update(ref, {
+        'notes': note,
+        'writeOffRequestedBy': FieldValue.delete(),
+        'writeOffRequestedByUserId': FieldValue.delete(),
+        'writeOffRequestedAt': FieldValue.delete(),
+        'writeOffReason': FieldValue.delete(),
+      }),
+    );
     await _writeAudit(
       action: 'advance.write_off_reject',
       entityType: 'cash_advance',
@@ -3161,8 +3472,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         .toSet();
 
     final now = DateTime.now();
-    final created = <SalaryPaymentModel>[];
-    final batch = firestore.batch();
+    final candidates = <SalaryPaymentModel>[];
 
     for (final s in structures) {
       if (existingEmployeeIds.contains(s.employeeId)) continue;
@@ -3186,12 +3496,29 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         createdAt: now,
         createdBy: actorName,
       );
-      batch.set(_salaryPayments.doc(payment.id), payment.toJson());
-      created.add(payment);
+      candidates.add(payment);
     }
 
+    // Two people generating the same month at once must not overwrite each
+    // other's rows (one may already be finalized), so each row is created
+    // only if it is still missing when the transaction runs.
+    final created = candidates.isEmpty
+        ? <SalaryPaymentModel>[]
+        : await firestore.runTransaction<List<SalaryPaymentModel>>(
+            (txn) async {
+              final missing = <SalaryPaymentModel>[];
+              for (final payment in candidates) {
+                final snap = await txn.get(_salaryPayments.doc(payment.id));
+                if (!snap.exists) missing.add(payment);
+              }
+              for (final payment in missing) {
+                txn.set(_salaryPayments.doc(payment.id), payment.toJson());
+              }
+              return missing;
+            },
+          );
+
     if (created.isNotEmpty) {
-      await batch.commit();
       await _writeAudit(
         action: 'salary.run_generate',
         entityType: 'salary_run',
@@ -3225,9 +3552,27 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     final pending = SalaryPaymentModel.fromEntity(
       payment.copyWith(status: SalaryPaymentStatus.pending),
     );
-    await ref.set(pending.toJson(), SetOptions(merge: true));
+    await _writeIfStill(
+      ref,
+      conflict: _salaryStill((s) => s.canEdit, mayBeNew: true),
+      write: (txn, _) =>
+          txn.set(ref, pending.toJson(), SetOptions(merge: true)),
+    );
     return pending;
   }
+
+  /// [_writeIfStill] conflict check for a salary row: it must exist (unless
+  /// [mayBeNew]) and its stored status must still pass [ok].
+  static String? Function(Map<String, dynamic>?) _salaryStill(
+    bool Function(SalaryPaymentStatus status) ok, {
+    bool mayBeNew = false,
+  }) =>
+      (data) {
+        if (data == null) return mayBeNew ? null : 'Salary record not found';
+        final status = SalaryPaymentModel.fromJson(data).status;
+        if (ok(status)) return null;
+        return _changedMeanwhile('salary', status.displayName.toLowerCase());
+      };
 
   static String _lockedMessage(SalaryPaymentStatus status) =>
       switch (status) {
@@ -3358,7 +3703,12 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     );
     // Not null-stripped: a note or deduction cleared by the finalizer must
     // overwrite the old value.
-    await ref.set(finalized.toJson(), SetOptions(merge: true));
+    await _writeIfStill(
+      ref,
+      conflict: _salaryStill((s) => s.canFinalize, mayBeNew: true),
+      write: (txn, _) =>
+          txn.set(ref, finalized.toJson(), SetOptions(merge: true)),
+    );
     await _writeAudit(
       action: 'salary.finalize',
       entityType: 'salary_payment',
@@ -3391,12 +3741,16 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         '(this one is ${payment.status.displayName.toLowerCase()})',
       );
     }
-    await ref.update({
-      'status': SalaryPaymentStatus.pending.name,
-      'finalizedAt': FieldValue.delete(),
-      'finalizedBy': FieldValue.delete(),
-      'finalizedByUserId': FieldValue.delete(),
-    });
+    await _writeIfStill(
+      ref,
+      conflict: _salaryStill((s) => s.canReopen),
+      write: (txn, _) => txn.update(ref, {
+        'status': SalaryPaymentStatus.pending.name,
+        'finalizedAt': FieldValue.delete(),
+        'finalizedBy': FieldValue.delete(),
+        'finalizedByUserId': FieldValue.delete(),
+      }),
+    );
     await _writeAudit(
       action: 'salary.reopen',
       entityType: 'salary_payment',
@@ -3417,7 +3771,14 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     if (!payment.status.canDelete) {
       throw StateError('Only unpaid salaries can be removed. Void instead.');
     }
-    await _salaryPayments.doc(paymentId).delete();
+    final ref = _salaryPayments.doc(paymentId);
+    await _writeIfStill(
+      ref,
+      conflict: _salaryStill((s) => s.canDelete, mayBeNew: true),
+      write: (txn, data) {
+        if (data != null) txn.delete(ref);
+      },
+    );
     await _writeAudit(
       action: 'salary.delete_pending',
       entityType: 'salary_payment',
@@ -3434,6 +3795,45 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     String? actorUserId,
     String paymentMethod = 'cash',
     Map<String, double> advanceRecoveries = const {},
+  }) async {
+    // Hold the salary while the money moves: a second person pressing Pay
+    // at the same time is stopped here instead of paying it twice.
+    final ref = _salaryPayments.doc(paymentId);
+    final claim = await _claim(
+      ref,
+      action: 'pay',
+      actorName: actorName,
+      conflict: (data) {
+        if (data == null) return 'Salary record not found';
+        final status = SalaryPaymentModel.fromJson(data).status;
+        if (status.canPay) return null;
+        return status == SalaryPaymentStatus.pending
+            ? 'This salary has not been finalized yet'
+            : 'Salary is already ${status.displayName.toLowerCase()}';
+      },
+    );
+    try {
+      return await _payClaimedSalary(
+        paymentId: paymentId,
+        fundAccountId: fundAccountId,
+        actorName: actorName,
+        actorUserId: actorUserId,
+        paymentMethod: paymentMethod,
+        advanceRecoveries: advanceRecoveries,
+      );
+    } finally {
+      await _release(ref, claim);
+    }
+  }
+
+  /// [paySalary] once the salary row is claimed.
+  Future<SalaryPaymentModel> _payClaimedSalary({
+    required String paymentId,
+    required String fundAccountId,
+    required String actorName,
+    String? actorUserId,
+    required String paymentMethod,
+    required Map<String, double> advanceRecoveries,
   }) async {
     final snap = await _salaryPayments.doc(paymentId).get();
     if (!snap.exists || snap.data() == null) {
@@ -3526,155 +3926,188 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       );
     }
 
-    // Net (and the leave deduction feeding it) is always recomputed here —
-    // never trusted from the UI.
-    final totals = _computeSalaryNet(payment, totalRecovery);
-    final leaveDeduction = totals.leaveDeduction;
-    final net = totals.net;
-    final payable = payment.copyWith(
-      leaveDays: payment.isTripSettlement ? 0 : payment.leaveDays,
-      leaveDeduction: leaveDeduction,
-    );
+    // Hold the advances being recovered too, before any money moves, so
+    // nobody settles them in the middle of this payment.
+    final advanceClaims = <String, String>{};
+    try {
+      for (final entry in recoveries.entries) {
+        advanceClaims[entry.key] = await _claim(
+          _advances.doc(entry.key),
+          action: 'salary recovery',
+          actorName: actorName,
+          conflict: (data) {
+            if (data == null) return 'Cash advance ${entry.key} not found';
+            final current = CashAdvanceModel.fromJson(data);
+            if (current.isOpen &&
+                entry.value <= current.outstanding + 1e-9) {
+              return null;
+            }
+            return 'The advance for ${current.employeeName} changed '
+                'meanwhile (now ${current.status.displayName.toLowerCase()}, '
+                '${current.outstanding.toStringAsFixed(2)} outstanding). '
+                'Ask the finalizer to reopen this salary.';
+          },
+        );
+      }
 
-    final netMinor = (net * 100).round();
-    FundTransactionModel? tx;
-    String? expenseId;
-
-    // Net can legitimately be zero when the whole salary goes to repaying an
-    // advance — then no cash moves and there is nothing to post.
-    if (netMinor > 0) {
-      final bucket = _resolvePaymentBucket(
-        paymentMethod: paymentMethod,
-        cashBalance: account.cashBalance,
-        stcPayBalance: account.stcPayBalance,
+      // Net (and the leave deduction feeding it) is always recomputed here —
+      // never trusted from the UI.
+      final totals = _computeSalaryNet(payment, totalRecovery);
+      final leaveDeduction = totals.leaveDeduction;
+      final net = totals.net;
+      final payable = payment.copyWith(
+        leaveDays: payment.isTripSettlement ? 0 : payment.leaveDays,
+        leaveDeduction: leaveDeduction,
       );
-      if (account.currentBalanceMinor - netMinor < 0) {
-        throw StateError(
-          'Insufficient fund balance '
-          '(have ${account.currentBalance.toStringAsFixed(2)}, '
-          'need ${net.toStringAsFixed(2)} ${payment.currency})',
+
+      final netMinor = (net * 100).round();
+      FundTransactionModel? tx;
+      String? expenseId;
+
+      // Net can legitimately be zero when the whole salary goes to repaying an
+      // advance — then no cash moves and there is nothing to post.
+      if (netMinor > 0) {
+        final bucket = _resolvePaymentBucket(
+          paymentMethod: paymentMethod,
+          cashBalance: account.cashBalance,
+          stcPayBalance: account.stcPayBalance,
         );
-      }
-      if (bucket == FundBucket.cash && account.cashBalance + 1e-9 < net) {
-        throw StateError(
-          'Insufficient cash balance '
-          '(have ${account.cashBalance.toStringAsFixed(2)}, '
-          'need ${net.toStringAsFixed(2)}). '
-          'Deposit cash into this wallet first, or pay by STC Pay.',
+        if (account.currentBalanceMinor - netMinor < 0) {
+          throw StateError(
+            'Insufficient fund balance '
+            '(have ${account.currentBalance.toStringAsFixed(2)}, '
+            'need ${net.toStringAsFixed(2)} ${payment.currency})',
+          );
+        }
+        if (bucket == FundBucket.cash && account.cashBalance + 1e-9 < net) {
+          throw StateError(
+            'Insufficient cash balance '
+            '(have ${account.cashBalance.toStringAsFixed(2)}, '
+            'need ${net.toStringAsFixed(2)}). '
+            'Deposit cash into this wallet first, or pay by STC Pay.',
+          );
+        }
+        if (bucket == FundBucket.stcPay && account.stcPayBalance + 1e-9 < net) {
+          throw StateError(
+            'Insufficient STC Pay balance '
+            '(have ${account.stcPayBalance.toStringAsFixed(2)}, '
+            'need ${net.toStringAsFixed(2)}). '
+            'Top up STC Pay first, or pay in cash.',
+          );
+        }
+
+        tx = await postFundMovement(
+          PostFundRequest(
+            fundAccountId: fundAccountId,
+            type: FundTransactionType.expensePayment,
+            amountMajor: net,
+            currency: payment.currency,
+            description: _salaryLabel(payment),
+            performedBy: actorName,
+            performedByUserId: actorUserId,
+            bucket: bucket,
+            credit: false,
+            date: now,
+            auditNote: 'salary:${payment.id}',
+          ),
         );
+
+        // Mirror the salary into `expenses` so payroll shows up in the expense
+        // list, category reports and petty cash session sheets. The shared
+        // ledgerEntryId is what stops it being counted twice.
+        expenseId = _uuid.v4();
+        final expense = ExpenseModel(
+          id: expenseId,
+          referenceNumber: await generateReferenceNumber(),
+          date: now,
+          createdAt: now,
+          submittedBy: actorName,
+          submittedByRole: 'ADMIN',
+          submittedByUserId: actorUserId,
+          expenseCategory: salaryExpenseCategory,
+          expenseType: payment.isTripSettlement
+              ? driverTripExpenseType
+              : salaryExpenseType,
+          description: _salaryLabel(payment),
+          paymentMethod: paymentMethod,
+          amount: net,
+          currency: payment.currency,
+          amountMinor: netMinor,
+          fundAccountId: fundAccountId,
+          fundAccountName: account.name,
+          status: ExpenseStatus.paid,
+          employeeId: payment.employeeId,
+          employeeName: payment.employeeName,
+          // The finalizer approved the amount; the payer handed it over.
+          approvedBy: payment.finalizedBy ?? actorName,
+          approvedByUserId: payment.finalizedByUserId ?? actorUserId,
+          approvedAt: payment.finalizedAt ?? now,
+          ledgerEntryId: tx.id,
+          paidBy: actorName,
+          paidByUserId: actorUserId,
+          paidAt: now,
+          balanceAfter: tx.balanceAfter,
+          balanceAfterMinor: (tx.balanceAfter * 100).round(),
+          notes: _salaryBreakdownNote(payable, totalRecovery),
+          salaryPaymentId: payment.id,
+        );
+        await _expenses.doc(expenseId).set(_stripNulls(expense.toJson()));
       }
-      if (bucket == FundBucket.stcPay && account.stcPayBalance + 1e-9 < net) {
-        throw StateError(
-          'Insufficient STC Pay balance '
-          '(have ${account.stcPayBalance.toStringAsFixed(2)}, '
-          'need ${net.toStringAsFixed(2)}). '
-          'Top up STC Pay first, or pay in cash.',
+
+      // Settle the advances only after the money side succeeded.
+      for (final entry in recoveries.entries) {
+        // This payment already holds the advance (claimed above).
+        await _settleClaimedAdvance(
+          advanceId: entry.key,
+          settleAmountMajor: entry.value,
+          spentExpenses: const [],
+          spentTotal: 0,
+          total: entry.value,
+          actorName: actorName,
+          actorUserId: actorUserId ?? '',
+          // The cash never left the fund — it was withheld from this salary —
+          // so no deposit is posted back.
+          returnToFund: false,
         );
       }
 
-      tx = await postFundMovement(
-        PostFundRequest(
+      final updated = SalaryPaymentModel.fromEntity(
+        payable.copyWith(
+          status: SalaryPaymentStatus.paid,
+          advanceRecovery: totalRecovery,
+          advanceRecoveries: recoveries,
+          netAmount: net,
+          netAmountMinor: netMinor,
           fundAccountId: fundAccountId,
-          type: FundTransactionType.expensePayment,
-          amountMajor: net,
-          currency: payment.currency,
-          description: _salaryLabel(payment),
-          performedBy: actorName,
-          performedByUserId: actorUserId,
-          bucket: bucket,
-          credit: false,
-          date: now,
-          auditNote: 'salary:${payment.id}',
+          fundAccountName: account.name,
+          paymentMethod: paymentMethod,
+          expenseId: expenseId,
+          paidAt: now,
+          paidBy: actorName,
+          paidByUserId: actorUserId,
+          ledgerEntryId: tx?.id,
         ),
       );
-
-      // Mirror the salary into `expenses` so payroll shows up in the expense
-      // list, category reports and petty cash session sheets. The shared
-      // ledgerEntryId is what stops it being counted twice.
-      expenseId = _uuid.v4();
-      final expense = ExpenseModel(
-        id: expenseId,
-        referenceNumber: await generateReferenceNumber(),
-        date: now,
-        createdAt: now,
-        submittedBy: actorName,
-        submittedByRole: 'ADMIN',
-        submittedByUserId: actorUserId,
-        expenseCategory: salaryExpenseCategory,
-        expenseType: payment.isTripSettlement
-            ? driverTripExpenseType
-            : salaryExpenseType,
-        description: _salaryLabel(payment),
-        paymentMethod: paymentMethod,
-        amount: net,
-        currency: payment.currency,
-        amountMinor: netMinor,
-        fundAccountId: fundAccountId,
-        fundAccountName: account.name,
-        status: ExpenseStatus.paid,
-        employeeId: payment.employeeId,
-        employeeName: payment.employeeName,
-        // The finalizer approved the amount; the payer handed it over.
-        approvedBy: payment.finalizedBy ?? actorName,
-        approvedByUserId: payment.finalizedByUserId ?? actorUserId,
-        approvedAt: payment.finalizedAt ?? now,
-        ledgerEntryId: tx.id,
-        paidBy: actorName,
-        paidByUserId: actorUserId,
-        paidAt: now,
-        balanceAfter: tx.balanceAfter,
-        balanceAfterMinor: (tx.balanceAfter * 100).round(),
-        notes: _salaryBreakdownNote(payable, totalRecovery),
-        salaryPaymentId: payment.id,
-      );
-      await _expenses.doc(expenseId).set(_stripNulls(expense.toJson()));
-    }
-
-    // Settle the advances only after the money side succeeded.
-    for (final entry in recoveries.entries) {
-      await settleCashAdvance(
-        advanceId: entry.key,
-        settleAmountMajor: entry.value,
+      await _salaryPayments.doc(paymentId).set(
+            _stripNulls(updated.toJson()),
+            SetOptions(merge: true),
+          );
+      await _writeAudit(
+        action: 'salary.pay',
+        entityType: 'salary_payment',
+        entityId: paymentId,
+        actorUserId: actorUserId,
         actorName: actorName,
-        actorUserId: actorUserId ?? '',
-        // The cash never left the fund — it was withheld from this salary —
-        // so no deposit is posted back.
-        returnToFund: false,
+        detail:
+            '${payment.kind.name} ${payment.employeeName} net=$net ${payment.currency} '
+            'advanceRecovery=$totalRecovery from ${account.name} ($paymentMethod)',
       );
+      return updated;
+    } finally {
+      for (final claim in advanceClaims.entries) {
+        await _release(_advances.doc(claim.key), claim.value);
+      }
     }
-
-    final updated = SalaryPaymentModel.fromEntity(
-      payable.copyWith(
-        status: SalaryPaymentStatus.paid,
-        advanceRecovery: totalRecovery,
-        advanceRecoveries: recoveries,
-        netAmount: net,
-        netAmountMinor: netMinor,
-        fundAccountId: fundAccountId,
-        fundAccountName: account.name,
-        paymentMethod: paymentMethod,
-        expenseId: expenseId,
-        paidAt: now,
-        paidBy: actorName,
-        paidByUserId: actorUserId,
-        ledgerEntryId: tx?.id,
-      ),
-    );
-    await _salaryPayments.doc(paymentId).set(
-          _stripNulls(updated.toJson()),
-          SetOptions(merge: true),
-        );
-    await _writeAudit(
-      action: 'salary.pay',
-      entityType: 'salary_payment',
-      entityId: paymentId,
-      actorUserId: actorUserId,
-      actorName: actorName,
-      detail:
-          '${payment.kind.name} ${payment.employeeName} net=$net ${payment.currency} '
-          'advanceRecovery=$totalRecovery from ${account.name} ($paymentMethod)',
-    );
-    return updated;
   }
 
   @override
@@ -3688,6 +4121,33 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     if (trimmed.isEmpty) {
       throw ArgumentError('Void reason is required');
     }
+    // Hold the salary while the reversal posts, so it is reversed once.
+    final ref = _salaryPayments.doc(paymentId);
+    final claim = await _claim(
+      ref,
+      action: 'void',
+      actorName: actorName,
+      conflict: _salaryStill((s) => s.canVoid),
+    );
+    try {
+      return await _voidClaimedSalary(
+        paymentId: paymentId,
+        trimmed: trimmed,
+        actorName: actorName,
+        actorUserId: actorUserId,
+      );
+    } finally {
+      await _release(ref, claim);
+    }
+  }
+
+  /// [voidSalaryPayment] once the salary row is claimed.
+  Future<SalaryPaymentModel> _voidClaimedSalary({
+    required String paymentId,
+    required String trimmed,
+    required String actorName,
+    String? actorUserId,
+  }) async {
     final snap = await _salaryPayments.doc(paymentId).get();
     if (!snap.exists || snap.data() == null) {
       throw StateError('Salary record not found');
@@ -3724,22 +4184,28 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     }
 
     // Put any recovered amounts back on the advances they came off.
+    // Read and written in one transaction, so a settlement landing at the
+    // same moment is not overwritten.
     for (final entry in payment.advanceRecoveries.entries) {
-      final advSnap = await _advances.doc(entry.key).get();
-      if (!advSnap.exists || advSnap.data() == null) continue;
-      final advance = CashAdvanceModel.fromJson(advSnap.data()!);
-      final restored = advance.settledAmount - entry.value;
-      final newSettled = restored < 0 ? 0.0 : restored;
-      final newStatus = newSettled <= 1e-9
-          ? CashAdvanceStatus.open
-          : (newSettled + 1e-9 >= advance.amount
-              ? CashAdvanceStatus.settled
-              : CashAdvanceStatus.partiallySettled);
-      await _advances.doc(entry.key).update({
-        'settledAmount': newSettled,
-        'status': newStatus.name,
-        if (newStatus != CashAdvanceStatus.settled)
-          'settledAt': FieldValue.delete(),
+      final advRef = _advances.doc(entry.key);
+      await firestore.runTransaction<String>((txn) async {
+        final advSnap = await txn.get(advRef);
+        if (!advSnap.exists || advSnap.data() == null) return '';
+        final advance = CashAdvanceModel.fromJson(advSnap.data()!);
+        final restored = advance.settledAmount - entry.value;
+        final newSettled = restored < 0 ? 0.0 : restored;
+        final newStatus = newSettled <= 1e-9
+            ? CashAdvanceStatus.open
+            : (newSettled + 1e-9 >= advance.amount
+                ? CashAdvanceStatus.settled
+                : CashAdvanceStatus.partiallySettled);
+        txn.update(advRef, {
+          'settledAmount': newSettled,
+          'status': newStatus.name,
+          if (newStatus != CashAdvanceStatus.settled)
+            'settledAt': FieldValue.delete(),
+        });
+        return '';
       });
     }
 
