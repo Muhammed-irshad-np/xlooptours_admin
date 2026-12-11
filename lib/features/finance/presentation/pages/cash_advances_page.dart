@@ -85,6 +85,11 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
   // ─── Who is acting ───────────────────────────────────────────
 
   UserEntity? get _user => context.read<AuthProvider>().user;
+
+  /// Admins and Super Admins need nobody else's approval: their requests are
+  /// approved as they are raised, they may issue an advance to themselves,
+  /// and their write-offs go through straight away.
+  bool get _isAdmin => _user?.isAdmin ?? false;
   FinancePolicyEntity get _policy => context.read<FinanceProvider>().policy;
   String get _actorName => _user?.actorLabel ?? 'Admin';
   String get _actorId => _user?.id ?? '';
@@ -1624,7 +1629,8 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
         }
       case CashAdvanceStatus.approved:
         if (_canManage) {
-          final forMe = FinancePermissionService.isAdvanceRecipient(user, a);
+          final forMe = !_isAdmin &&
+              FinancePermissionService.isAdvanceRecipient(user, a);
           buttons.add(_actionButton(
             'Issue Cash',
             Icons.payments_outlined,
@@ -1811,7 +1817,6 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
       user: user,
       advance: a,
     );
-    final askedBySelf = (user?.isAdmin ?? false) && !canDecide;
     return Container(
       width: double.infinity,
       padding: EdgeInsets.all(10.w),
@@ -1828,8 +1833,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
             child: Text(
               'Write-off of ${_money(a.outstanding, a.currency)} waiting for '
               'an Admin · asked by ${a.writeOffRequestedBy ?? 'unknown'}: '
-              '${a.writeOffReason ?? ''}'
-              '${askedBySelf ? ' (another Admin must approve)' : ''}',
+              '${a.writeOffReason ?? ''}',
               style: GoogleFonts.inter(
                 fontSize: 11.sp,
                 color: FinDT.textPrimary,
@@ -2265,18 +2269,32 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                   final advProv = context.read<CashAdvanceProvider>();
                   setInnerState(() => isSaving = true);
                   try {
-                    await advProv.request(advance);
+                    final isAdmin = _isAdmin;
+                    final saved = await advProv.request(advance);
+                    if (isAdmin) {
+                      await advProv.approve(
+                        advanceId: saved.id,
+                        actorName: _actorName,
+                        actorUserId: _actorId,
+                        actorEmployeeId: _user?.employeeId,
+                        actorIsAdmin: true,
+                      );
+                    }
                     if (ctx.mounted) finSafePop(ctx);
                     await _notify(
-                      'Advance requested',
-                      '$_actorName asked for '
+                      isAdmin ? 'Advance approved' : 'Advance requested',
+                      '$_actorName ${isAdmin ? 'approved' : 'asked for'} '
                           '${_money(amount, acc.currency)} for '
                           '${advance.employeeName}: ${advance.purpose}',
                       advance.id,
                     );
                     _snack(
-                      'Request sent for approval: '
-                      '${_money(amount, acc.currency)} for ${advance.employeeName}',
+                      isAdmin
+                          ? 'Approved: ${_money(amount, acc.currency)} for '
+                              '${advance.employeeName}. Ready to issue.'
+                          : 'Request sent for approval: '
+                              '${_money(amount, acc.currency)} for '
+                              '${advance.employeeName}',
                     );
                   } catch (e) {
                     if (ctx.mounted) setInnerState(() => isSaving = false);
@@ -2284,7 +2302,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                         error: true);
                   }
                 },
-                label: 'Send for Approval',
+                label: _isAdmin ? 'Approve Advance' : 'Send for Approval',
                 backgroundColor: FinDT.brand,
                 isLoading: isSaving,
               ),
@@ -2743,7 +2761,9 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                             issuedAt: issuedAt,
                             actorName: _actorName,
                             actorUserId: _actorId,
-                            actorEmployeeId: _user?.employeeId,
+                            // Admins may hand an advance to themselves.
+                            actorEmployeeId:
+                                _isAdmin ? null : _user?.employeeId,
                           );
                           await fundProv.fetchAllAccounts();
                           if (ctx.mounted) finSafePop(ctx);
@@ -2781,26 +2801,48 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
     BuildContext context,
     CashAdvanceEntity a,
   ) async {
+    final isAdmin = _isAdmin;
     final reason = await _askReason(
-      title: 'Ask to Write Off?',
-      message:
-          'The remaining ${_money(a.outstanding, a.currency)} for '
-          '${a.employeeName} would be recorded as a loss. An Admin must approve '
-          'it; until then the advance stays open.',
+      title: isAdmin ? 'Write Off Advance?' : 'Ask to Write Off?',
+      message: isAdmin
+          ? 'The remaining ${_money(a.outstanding, a.currency)} for '
+              '${a.employeeName} will be recorded as a loss and the advance '
+              'closed. Cash does NOT return to the fund account.'
+          : 'The remaining ${_money(a.outstanding, a.currency)} for '
+              '${a.employeeName} would be recorded as a loss. An Admin must '
+              'approve it; until then the advance stays open.',
       label: 'Reason for writing off *',
       hint: 'e.g. Employee left company, unrecoverable discrepancy',
-      confirmLabel: 'Send to Admin',
+      confirmLabel: isAdmin ? 'Write Off as Loss' : 'Send to Admin',
       color: FinDT.danger,
       icon: Icons.warning_amber_rounded,
     );
     if (reason == null || !context.mounted) return;
     try {
-      await context.read<CashAdvanceProvider>().requestWriteOff(
-            advanceId: a.id,
-            reason: reason,
-            actorName: _actorName,
-            actorUserId: _actorId,
-          );
+      final advProv = context.read<CashAdvanceProvider>();
+      await advProv.requestWriteOff(
+        advanceId: a.id,
+        reason: reason,
+        actorName: _actorName,
+        actorUserId: _actorId,
+      );
+      if (isAdmin) {
+        await advProv.approveWriteOff(
+          advanceId: a.id,
+          actorName: _actorName,
+          actorUserId: _actorId,
+        );
+        if (!context.mounted) return;
+        context.read<FinanceProvider>().fetchAllExpenses();
+        await _notify(
+          'Advance written off',
+          '$_actorName wrote off ${_money(a.outstanding, a.currency)} '
+              'for ${a.employeeName}: $reason',
+          a.id,
+        );
+        _snack('Advance written off');
+        return;
+      }
       await _notify(
         'Write-off requested',
         '$_actorName asked to write off ${_money(a.outstanding, a.currency)} '
