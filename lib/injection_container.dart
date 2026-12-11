@@ -137,6 +137,9 @@ import 'features/driver_evaluation/presentation/providers/admin_evaluation_provi
 import 'features/driver_evaluation/presentation/providers/driver_form_provider.dart';
 
 import 'features/finance/data/datasources/finance_remote_data_source.dart';
+import 'features/finance/data/datasources/firestore_finance_change_feed.dart';
+import 'features/finance/data/datasources/live_sync_finance_data_source.dart';
+import 'features/finance/domain/services/finance_change_feed.dart';
 import 'features/finance/data/repositories/finance_repository_impl.dart';
 import 'features/finance/domain/repositories/finance_repository.dart';
 import 'features/finance/domain/usecases/get_all_expenses_usecase.dart';
@@ -786,8 +789,16 @@ Future<void> init() async {
   );
 
   // Data sources
+  // Every finance write is announced on the change feed, so finance screens
+  // open on other devices reload what changed.
+  sl.registerLazySingleton<FinanceChangeFeed>(
+    () => FirestoreFinanceChangeFeed(sl()),
+  );
   sl.registerLazySingleton<FinanceRemoteDataSource>(
-    () => FinanceRemoteDataSourceImpl(firestore: sl(), storage: sl()),
+    () => LiveSyncFinanceDataSource(
+      inner: FinanceRemoteDataSourceImpl(firestore: sl(), storage: sl()),
+      feed: sl(),
+    ),
   );
 
   //! Features - User Management
