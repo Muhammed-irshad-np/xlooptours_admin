@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'quiet_refresh.dart';
 import '../../domain/entities/cash_advance_entity.dart';
 import '../../domain/entities/expense_entity.dart';
 import '../../domain/usecases/cash_advance_usecases.dart';
@@ -35,7 +36,23 @@ class CashAdvanceProvider with ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get error => _error;
 
+  final _quiet = QuietRefresh();
+
+  /// Account filter of the last [load], reused by [refreshQuietly].
+  String? _loadedFundAccountId;
+
+  /// Reloads the advances without a spinner, after another device changed
+  /// them.
+  Future<void> refreshQuietly() => _quiet.run(() async {
+        final accountId = _loadedFundAccountId;
+        final list = await getCashAdvancesUseCase(fundAccountId: accountId);
+        if (_loadedFundAccountId != accountId) return;
+        _advances = list;
+        notifyListeners();
+      });
+
   Future<void> load({String? fundAccountId}) async {
+    _loadedFundAccountId = fundAccountId;
     _isLoading = true;
     _error = null;
     notifyListeners();

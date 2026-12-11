@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'quiet_refresh.dart';
 import '../../../auth/domain/entities/user_entity.dart';
 import '../../../employee/domain/entities/employee_entity.dart';
 import '../../domain/services/finance_permission_service.dart';
@@ -120,6 +121,33 @@ class FundAccountProvider with ChangeNotifier {
 
   double get totalBalance =>
       activeAccounts.fold(0.0, (sum, a) => sum + a.currentBalance);
+
+  final _quiet = QuietRefresh();
+
+  /// Reloads accounts, balances, account types and the open account's
+  /// ledger without a spinner, after another device changed them.
+  Future<void> refreshQuietly() => _quiet.run(() async {
+        final results = await Future.wait([
+          getAllFundAccountsUseCase(),
+          getFundAccountTypesUseCase().catchError(
+            (_) => _accountTypes,
+          ),
+        ]);
+        _accounts = _sortedByGridOrder(results[0] as List<FundAccountEntity>);
+        final types = results[1] as List<FundAccountTypeEntity>;
+        if (types.isNotEmpty) _accountTypes = types;
+        final selected = _selectedAccountId;
+        if (selected != null) {
+          final txs = await getTransactionsUseCase(selected);
+          if (_selectedAccountId == selected) {
+            _transactions = txs;
+            for (final tx in txs) {
+              _txByIdCache[tx.id] = tx;
+            }
+          }
+        }
+        notifyListeners();
+      });
 
   Future<void> fetchAllAccounts() async {
     _isLoading = true;

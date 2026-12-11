@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'quiet_refresh.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../domain/entities/ledger_day_totals.dart';
 import '../../domain/entities/petty_cash_session_entity.dart';
@@ -63,6 +64,32 @@ class PettyCashProvider with ChangeNotifier {
   List<PettyCashSessionEntity> get unverifiedSessions => _sessions
       .where((s) => s.status == PettyCashSessionStatus.closed)
       .toList();
+
+  final _quiet = QuietRefresh();
+
+  /// Reloads the selected register (sessions, live balances, day totals)
+  /// without a spinner, after another device changed something.
+  Future<void> refreshQuietly() => _quiet.run(() async {
+        final accountId = _selectedAccountId;
+        if (accountId == null) return;
+        final sessions = await getPettyCashSessionsUseCase(accountId);
+        final current = await getOpenSessionUseCase(accountId);
+        final live = await financeRepository.getFundAccountById(accountId);
+        final totals = current == null
+            ? null
+            : await financeRepository.getLedgerDayTotals(
+                accountId,
+                current.date,
+                sessionOpenedAt: current.createdAt,
+              );
+        // The user may have switched account while this loaded.
+        if (_selectedAccountId != accountId) return;
+        _sessions = sessions;
+        _currentSession = current;
+        _liveAccount = live;
+        _previewTotals = totals;
+        notifyListeners();
+      });
 
   Future<void> loadSessions(String accountId) async {
     _selectedAccountId = accountId;

@@ -12,6 +12,10 @@ import '../providers/fund_account_provider.dart';
 import '../providers/visible_fund_accounts.dart';
 import '../providers/cash_advance_provider.dart';
 import '../providers/salary_provider.dart';
+import '../providers/finance_live_sync.dart';
+import '../providers/finance_report_provider.dart';
+import '../providers/petty_cash_provider.dart';
+import '../../domain/services/finance_change_feed.dart';
 import '../widgets/expense_summary_card.dart';
 import '../widgets/finance_dialog_helpers.dart';
 import '../widgets/finance_nav_tabs.dart';
@@ -68,9 +72,22 @@ class _FinanceDashboardPageState extends State<FinanceDashboardPage>
   late Animation<double> _fadeIn;
   bool _dataFetched = false;
 
+  /// Reloads what other devices change while finance is open.
+  late final FinanceLiveSync _liveSync;
+
   @override
   void initState() {
     super.initState();
+    _liveSync = FinanceLiveSync(
+      feed: context.read<FinanceChangeFeed>(),
+      finance: context.read<FinanceProvider>(),
+      accounts: context.read<FundAccountProvider>(),
+      pettyCash: context.read<PettyCashProvider>(),
+      advances: context.read<CashAdvanceProvider>(),
+      salaries: context.read<SalaryProvider>(),
+      reports: context.read<FinanceReportProvider>(),
+      reportsVisible: () => mounted && _selectedTab == FinanceTab.reports,
+    )..start();
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 600),
@@ -109,6 +126,7 @@ class _FinanceDashboardPageState extends State<FinanceDashboardPage>
 
   @override
   void dispose() {
+    _liveSync.dispose();
     _animController.dispose();
     super.dispose();
   }
