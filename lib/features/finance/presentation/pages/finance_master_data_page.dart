@@ -1053,6 +1053,8 @@ class _CategoryExpansionCard extends StatefulWidget {
 
 class _CategoryExpansionCardState extends State<_CategoryExpansionCard> {
   bool _isExpanded = true;
+  /// True while a delete is checking how many expenses use the item.
+  bool _checkingUsage = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1098,13 +1100,26 @@ class _CategoryExpansionCardState extends State<_CategoryExpansionCard> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          cat.name,
-                          style: GoogleFonts.inter(
-                            fontSize: 14.sp,
-                            fontWeight: FontWeight.w700,
-                            color: FinDT.textPrimary,
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                cat.name,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 14.sp,
+                                  fontWeight: FontWeight.w700,
+                                  color: cat.isActive
+                                      ? FinDT.textPrimary
+                                      : FinDT.textMuted,
+                                ),
+                              ),
+                            ),
+                            if (!cat.isActive) ...[
+                              SizedBox(width: 8.w),
+                              _inactivePill(),
+                            ],
+                          ],
                         ),
                         SizedBox(height: 2.h),
                         Text(
@@ -1120,9 +1135,34 @@ class _CategoryExpansionCardState extends State<_CategoryExpansionCard> {
                     onPressed: () => _showTypeDialog(context),
                   ),
                   IconButton(
-                    icon: Icon(Icons.delete_outline_rounded, size: 18.sp, color: FinDT.danger),
+                    icon: Icon(
+                      cat.isActive
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 18.sp,
+                      color: FinDT.textSecondary,
+                    ),
+                    tooltip: cat.isActive
+                        ? 'Deactivate Category (hide from new expenses)'
+                        : 'Activate Category',
+                    onPressed: () => _setCategoryActive(!cat.isActive),
+                  ),
+                  IconButton(
+                    icon: _checkingUsage
+                        ? SizedBox(
+                            width: 16.sp,
+                            height: 16.sp,
+                            child: const CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: FinDT.danger,
+                            ),
+                          )
+                        : Icon(Icons.delete_outline_rounded,
+                            size: 18.sp, color: FinDT.danger),
                     tooltip: 'Delete Category',
-                    onPressed: () => _confirmDeleteCategory(context),
+                    onPressed: _checkingUsage
+                        ? null
+                        : () => _confirmDeleteCategory(context),
                   ),
                   Icon(
                     _isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
@@ -1174,10 +1214,32 @@ class _CategoryExpansionCardState extends State<_CategoryExpansionCard> {
             style: GoogleFonts.inter(
               fontSize: 12.sp,
               fontWeight: FontWeight.w600,
-              color: FinDT.textPrimary,
+              color: type.isActive ? FinDT.textPrimary : FinDT.textMuted,
+              decoration:
+                  type.isActive ? null : TextDecoration.lineThrough,
             ),
           ),
+          if (!type.isActive) ...[
+            SizedBox(width: 6.w),
+            _inactivePill(),
+          ],
           SizedBox(width: 8.w),
+          Tooltip(
+            message: type.isActive
+                ? 'Deactivate Type (hide from new expenses)'
+                : 'Activate Type',
+            child: InkWell(
+              onTap: () => _setTypeActive(type, !type.isActive),
+              child: Icon(
+                type.isActive
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 14.sp,
+                color: FinDT.textSecondary,
+              ),
+            ),
+          ),
+          SizedBox(width: 6.w),
           Tooltip(
             message: 'Edit Type',
             child: InkWell(
@@ -1189,7 +1251,9 @@ class _CategoryExpansionCardState extends State<_CategoryExpansionCard> {
           Tooltip(
             message: 'Delete Type',
             child: InkWell(
-              onTap: () => _confirmDeleteType(context, type),
+              onTap: _checkingUsage
+                  ? null
+                  : () => _confirmDeleteType(context, type),
               child: Icon(Icons.close, size: 14.sp, color: FinDT.textSecondary),
             ),
           ),
@@ -1287,38 +1351,152 @@ class _CategoryExpansionCardState extends State<_CategoryExpansionCard> {
     );
   }
 
-  void _removeType(String typeId) {
-    final updatedTypes = widget.category.expenseTypes.where((t) => t.id != typeId).toList();
-    final updatedCat = widget.category.copyWith(expenseTypes: updatedTypes);
-    widget.provider.updateCategory(updatedCat);
+  Widget _inactivePill() {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+      decoration: BoxDecoration(
+        color: FinDT.textMuted.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(4.r),
+      ),
+      child: Text(
+        'INACTIVE',
+        style: GoogleFonts.inter(
+          fontSize: 9.sp,
+          fontWeight: FontWeight.w700,
+          color: FinDT.textSecondary,
+          letterSpacing: 0.4,
+        ),
+      ),
+    );
   }
 
-  void _confirmDeleteType(BuildContext context, ExpenseTypeEntity type) {
-    showFinConfirmationDialog(
+  Future<void> _setCategoryActive(bool active) async {
+    await widget.provider
+        .updateCategory(widget.category.copyWith(isActive: active));
+  }
+
+  Future<void> _setTypeActive(ExpenseTypeEntity type, bool active) async {
+    final updatedTypes = widget.category.expenseTypes
+        .map((t) => t.id == type.id ? t.copyWith(isActive: active) : t)
+        .toList();
+    await widget.provider
+        .updateCategory(widget.category.copyWith(expenseTypes: updatedTypes));
+  }
+
+  /// Expenses filed under this category (or [type] in it). Null when the
+  /// check failed, in which case nothing is deleted.
+  Future<int?> _usageCount({ExpenseTypeEntity? type}) async {
+    setState(() => _checkingUsage = true);
+    try {
+      return await widget.provider.countExpensesUsing(
+        category: widget.category.name,
+        type: type?.name,
+      );
+    } catch (e) {
+      debugPrint('Expense usage check failed: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not check whether expenses use this. Nothing was deleted — please try again.',
+            ),
+            backgroundColor: FinDT.danger,
+          ),
+        );
+      }
+      return null;
+    } finally {
+      if (mounted) setState(() => _checkingUsage = false);
+    }
+  }
+
+  /// Delete is refused while expenses use the item; deactivating hides it
+  /// from new expenses and leaves the history untouched.
+  Future<void> _showInUseDialog(
+    BuildContext context, {
+    required String kind,
+    required String name,
+    required int count,
+    required bool isActive,
+    required Future<void> Function() onDeactivate,
+  }) async {
+    final used = '$count expense${count == 1 ? '' : 's'}';
+    await showFinConfirmationDialog(
+      context: context,
+      title: 'Cannot Delete $kind',
+      icon: Icons.lock_outline_rounded,
+      iconColor: FinDT.danger,
+      confirmColor: FinDT.brand,
+      message: '"$name" is used by $used, so it cannot be deleted.',
+      highlightNote: isActive
+          ? 'Deactivate it instead: it disappears from the list for new '
+              'expenses, while existing expenses, reports and exports keep it. '
+              'You can activate it again at any time.'
+          : 'It is already inactive, so it is hidden from new expenses. '
+              'Existing expenses keep it.',
+      confirmLabel: isActive ? 'Deactivate $kind' : 'Understood',
+      onConfirm: isActive ? onDeactivate : null,
+    );
+  }
+
+  Future<void> _confirmDeleteType(
+    BuildContext context,
+    ExpenseTypeEntity type,
+  ) async {
+    final count = await _usageCount(type: type);
+    if (count == null || !context.mounted) return;
+    if (count > 0) {
+      await _showInUseDialog(
+        context,
+        kind: 'Type',
+        name: type.name,
+        count: count,
+        isActive: type.isActive,
+        onDeactivate: () => _setTypeActive(type, false),
+      );
+      return;
+    }
+    await showFinConfirmationDialog(
       context: context,
       title: 'Delete Expense Type?',
       message:
-          'Are you sure you want to remove "${type.name}" from category "${widget.category.name}"?',
-      highlightNote:
-          'Existing expense vouchers tagged with this type will remain in the transaction history.',
+          'Remove "${type.name}" from category "${widget.category.name}"? '
+          'No expenses use it.',
       confirmLabel: 'Delete Type',
       confirmColor: FinDT.danger,
       icon: Icons.delete_outline_rounded,
       iconColor: FinDT.danger,
       onConfirm: () async {
-        _removeType(type.id);
+        final updatedTypes = widget.category.expenseTypes
+            .where((t) => t.id != type.id)
+            .toList();
+        await widget.provider.updateCategory(
+            widget.category.copyWith(expenseTypes: updatedTypes));
       },
     );
   }
 
   Future<void> _confirmDeleteCategory(BuildContext context) async {
+    final count = await _usageCount();
+    if (count == null || !context.mounted) return;
+    if (count > 0) {
+      await _showInUseDialog(
+        context,
+        kind: 'Category',
+        name: widget.category.name,
+        count: count,
+        isActive: widget.category.isActive,
+        onDeactivate: () => _setCategoryActive(false),
+      );
+      return;
+    }
     await showFinConfirmationDialog(
       context: context,
       title: 'Delete Category?',
       message:
-          'Are you sure you want to delete the category "${widget.category.name}" and all its ${widget.category.expenseTypes.length} configured sub-types?',
-      highlightNote:
-          'Historical expenses already filed under this category will retain their ledger records and audit trail.',
+          'Delete the category "${widget.category.name}" and its '
+          '${widget.category.expenseTypes.length} sub-types? '
+          'No expenses use it.',
       confirmLabel: 'Delete Category',
       confirmColor: FinDT.danger,
       icon: Icons.delete_outline_rounded,

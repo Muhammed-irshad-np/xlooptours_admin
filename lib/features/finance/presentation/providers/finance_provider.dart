@@ -701,6 +701,11 @@ class FinanceProvider with ChangeNotifier {
     }
   }
 
+  /// How many expenses are filed under [category] (and [type] when given),
+  /// counted on the server since only a page of expenses is loaded here.
+  Future<int> countExpensesUsing({required String category, String? type}) =>
+      financeRepository.countExpensesUsing(category: category, type: type);
+
   Future<void> deleteCategory(String id) async {
     _error = null;
     final index = _categories.indexWhere((c) => c.id == id);
