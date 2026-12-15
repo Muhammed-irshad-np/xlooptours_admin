@@ -92,7 +92,7 @@ class FakeFinanceRepository implements FinanceRepository {
       throw UnimplementedError();
 
   @override
-  Future<void> verifyPettyCashSession({
+  Future<PettyCashSessionEntity?> verifyPettyCashSession({
     required String sessionId,
     required String verifiedBy,
     required String? verifiedByUserId,
@@ -101,6 +101,7 @@ class FakeFinanceRepository implements FinanceRepository {
   }) async {
     lastResolution = resolution;
     if (verifySessionError != null) throw verifySessionError!;
+    return null;
   }
 
   @override

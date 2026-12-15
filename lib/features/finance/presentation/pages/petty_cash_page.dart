@@ -739,6 +739,62 @@ class _PettyCashPageState extends State<PettyCashPage> {
                 );
               }
 
+              // An earlier day not yet verified & locked holds today back,
+              // for the Open button and the 8 AM auto-open alike.
+              final blockReason = provider.openBlockReason;
+              if (blockReason != null) {
+                return Container(
+                  padding: EdgeInsets.all(18.w),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD97706).withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(12.r),
+                    border: Border.all(
+                      color: const Color(0xFFD97706).withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: EdgeInsets.all(10.w),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD97706).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10.r),
+                        ),
+                        child: Icon(
+                          Icons.pending_actions_outlined,
+                          color: const Color(0xFFD97706),
+                          size: 22.sp,
+                        ),
+                      ),
+                      SizedBox(width: 14.w),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Today\'s Register Can\'t Open Yet',
+                              style: GoogleFonts.inter(
+                                fontSize: 13.sp,
+                                fontWeight: FontWeight.w700,
+                                color: FinDT.textPrimary,
+                              ),
+                            ),
+                            SizedBox(height: 3.h),
+                            Text(
+                              '$blockReason Today\'s register opens by itself once that is done.',
+                              style: GoogleFonts.inter(
+                                fontSize: 11.sp,
+                                color: FinDT.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+
               final user = context.read<AuthProvider>().user;
               final selectedAcc = context.read<FundAccountProvider>().getAccountById(_selectedAccountId ?? '');
               final policy = context.read<FinanceProvider>().policy;
@@ -1290,6 +1346,15 @@ class _PettyCashPageState extends State<PettyCashPage> {
   }
 
   // ─── Daily Open / Close Dialogs ─────────────────────────────
+
+  /// A verify that also opened today's register says so.
+  static String _verifiedMessage(
+    String message,
+    PettyCashSessionEntity? openedToday,
+  ) =>
+      openedToday == null
+          ? message
+          : '$message. Today\'s register is now open.';
 
   void _showOpenSessionDialog(BuildContext context, PettyCashProvider provider) {
     final accProv = context.read<FundAccountProvider>();
@@ -2064,7 +2129,7 @@ class _PettyCashPageState extends State<PettyCashPage> {
                     );
                     await advProv.issue(adv);
                     await fundAccProv.fetchAllAccounts();
-                    await provider.verifySession(
+                    final openedToday = await provider.verifySession(
                       sessionId: session.id,
                       verifiedBy: user?.actorLabel ?? 'Admin',
                       verifiedByUserId: user?.id,
@@ -2075,7 +2140,10 @@ class _PettyCashPageState extends State<PettyCashPage> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            'Salary advance issued to ${selectedEmployee!.fullName} & day locked',
+                            _verifiedMessage(
+                              'Salary advance issued to ${selectedEmployee!.fullName} & day locked',
+                              openedToday,
+                            ),
                           ),
                           backgroundColor: FinDT.success,
                         ),
@@ -2083,7 +2151,7 @@ class _PettyCashPageState extends State<PettyCashPage> {
                     }
                   } else {
                     final reason = writeOffReasonCtrl.text.trim();
-                    await provider.verifySession(
+                    final openedToday = await provider.verifySession(
                       sessionId: session.id,
                       verifiedBy: user?.actorLabel ?? 'Admin',
                       verifiedByUserId: user?.id,
@@ -2092,8 +2160,11 @@ class _PettyCashPageState extends State<PettyCashPage> {
                     if (ctx.mounted) finSafePop(ctx);
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Discrepancy written off as loss & day locked'),
+                        SnackBar(
+                          content: Text(_verifiedMessage(
+                            'Discrepancy written off as loss & day locked',
+                            openedToday,
+                          )),
                           backgroundColor: FinDT.success,
                         ),
                       );
@@ -2375,7 +2446,7 @@ class _PettyCashPageState extends State<PettyCashPage> {
                           error = null;
                         });
                         try {
-                          await provider.verifySession(
+                          final openedToday = await provider.verifySession(
                             sessionId: session.id,
                             verifiedBy: user?.actorLabel ?? 'Admin',
                             verifiedByUserId: user?.id,
@@ -2391,8 +2462,11 @@ class _PettyCashPageState extends State<PettyCashPage> {
                           }
                           if (ctx.mounted) finSafePop(ctx);
                           messenger.showSnackBar(
-                            const SnackBar(
-                              content: Text('Difference settled and day locked'),
+                            SnackBar(
+                              content: Text(_verifiedMessage(
+                                'Difference settled and day locked',
+                                openedToday,
+                              )),
                               backgroundColor: FinDT.success,
                             ),
                           );
@@ -2426,23 +2500,28 @@ class _PettyCashPageState extends State<PettyCashPage> {
     final user = context.read<AuthProvider>().user;
     final account =
         context.read<FundAccountProvider>().getAccountById(session.fundAccountId);
+    PettyCashSessionEntity? openedToday;
     final outcome = await showVerifySessionReviewDialog(
       context: context,
       session: session,
       accountName: account?.name ?? 'Petty Cash Drawer',
       items: provider.getSessionMovements(session),
-      onVerify: () => provider.verifySession(
-        sessionId: session.id,
-        verifiedBy: user?.actorLabel ?? 'Unknown',
-        verifiedByUserId: user?.id,
-      ),
+      onVerify: () async {
+        openedToday = await provider.verifySession(
+          sessionId: session.id,
+          verifiedBy: user?.actorLabel ?? 'Unknown',
+          verifiedByUserId: user?.id,
+        );
+      },
     );
     if (!context.mounted) return;
     switch (outcome) {
       case VerifyReviewOutcome.verified:
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Day verified and locked'),
+          SnackBar(
+            content: Text(
+              _verifiedMessage('Day verified and locked', openedToday),
+            ),
             backgroundColor: FinDT.success,
           ),
         );

@@ -285,7 +285,7 @@ class LiveSyncFinanceDataSource implements FinanceRemoteDataSource {
       );
 
   @override
-  Future<void> verifyPettyCashSession({
+  Future<PettyCashSessionModel?> verifyPettyCashSession({
     required String sessionId,
     required String verifiedBy,
     required String? verifiedByUserId,

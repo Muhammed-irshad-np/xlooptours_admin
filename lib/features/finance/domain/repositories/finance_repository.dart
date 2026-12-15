@@ -103,7 +103,9 @@ abstract class FinanceRepository {
   Future<void> openPettyCashSession(PettyCashSessionEntity session);
   Future<PettyCashSessionEntity> closePettyCashSession(
       PettyCashCloseRequest request);
-  Future<void> verifyPettyCashSession({
+  /// Returns today's register when verifying opened it (see
+  /// FinanceRemoteDataSource.verifyPettyCashSession), otherwise null.
+  Future<PettyCashSessionEntity?> verifyPettyCashSession({
     required String sessionId,
     required String verifiedBy,
     required String? verifiedByUserId,

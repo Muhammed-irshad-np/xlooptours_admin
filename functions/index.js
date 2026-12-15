@@ -4,7 +4,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { logger } = require("firebase-functions");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { getFirestore } = require("firebase-admin/firestore");
+const { getFirestore, Timestamp } = require("firebase-admin/firestore");
 
 initializeApp();
 
@@ -502,41 +502,61 @@ function bucketBalancesMinor(a) {
 }
 
 /**
- * Opens one petty cash account's session for today, or returns why it didn't.
- * Same guards as the app's openPettyCashSession: no open session already
- * (including yesterday's, which still needs counting and closing), no session
- * for today, day not locked, account active. Opening balances are snapshotted
- * from the ledger inside the transaction.
+ * Opens one petty cash account's session for today, or says why it didn't.
+ * Same guards as the app's openPettyCashSession (PettyCashOpenGuard): every
+ * earlier day must be closed and verified & locked, no session for today,
+ * day not locked, account active. Takes the day's slot document so a manual
+ * open at the same moment cannot add a second register. Opening balances are
+ * snapshotted from the ledger inside the transaction.
+ *
+ * Returns { opened: true } or { opened: false, reason, pendingDays }, where
+ * pendingDays lists earlier days closed but not yet verified.
  */
 async function autoOpenPettyCashSession(db, accountId, dayKey, localIso) {
   const accountRef = db.collection("fund_accounts").doc(accountId);
   const lockRef = db.collection("finance_day_locks").doc(`${accountId}_${dayKey}`);
+  const slotRef = db.collection("petty_cash_day_slots").doc(`${accountId}_${dayKey}`);
   const sessionId = `auto_${accountId}_${dayKey}`;
   const sessionRef = db.collection("petty_cash_sessions").doc(sessionId);
   const sessionsQuery = db
     .collection("petty_cash_sessions")
     .where("fundAccountId", "==", accountId);
+  const skip = (reason, pendingDays = []) => ({ opened: false, reason, pendingDays });
 
   return db.runTransaction(async (txn) => {
-    const [accSnap, lockSnap, sessionsSnap] = await Promise.all([
+    const [accSnap, lockSnap, slotSnap, sessionsSnap] = await Promise.all([
       txn.get(accountRef),
       txn.get(lockRef),
+      txn.get(slotRef),
       txn.get(sessionsQuery),
     ]);
 
-    if (!accSnap.exists) return "account missing";
+    if (!accSnap.exists) return skip("account missing");
     const account = accSnap.data();
-    if (account.isActive === false) return "account inactive";
-    if (lockSnap.exists) return "day already locked";
+    if (account.isActive === false) return skip("account inactive");
+    if (lockSnap.exists) return skip("day already locked");
 
+    const pendingDays = [];
     for (const doc of sessionsSnap.docs) {
       const s = doc.data();
+      const sDay = String(s.date || "").slice(0, 10);
       if (s.status === "open") {
-        return `session ${doc.id} is still open (dated ${String(s.date).slice(0, 10)})`;
+        return skip(`session ${doc.id} is still open (dated ${sDay})`);
       }
-      if (String(s.date || "").slice(0, 10) === dayKey) {
-        return `today's session already exists (${s.status})`;
+      if (sDay === dayKey) {
+        return skip(`today's session already exists (${s.status})`);
       }
+      if (sDay < dayKey && s.status !== "verified") pendingDays.push(sDay);
+    }
+    if (pendingDays.length > 0) {
+      pendingDays.sort();
+      return skip(`pending verification: ${pendingDays.join(", ")}`, pendingDays);
+    }
+
+    const slotSessionId = slotSnap.exists ? slotSnap.data().sessionId : null;
+    if (slotSessionId && slotSessionId !== sessionId) {
+      const holder = await txn.get(db.collection("petty_cash_sessions").doc(slotSessionId));
+      if (holder.exists) return skip(`register ${slotSessionId} was just opened for today`);
     }
 
     const { cash, stc } = bucketBalancesMinor(account);
@@ -564,15 +584,53 @@ async function autoOpenPettyCashSession(db, accountId, dayKey, localIso) {
       notes: null,
       createdAt: localIso,
     });
-    return "opened";
+    txn.set(slotRef, {
+      sessionId,
+      fundAccountId: accountId,
+      day: dayKey,
+      openedBy: AUTO_OPEN_ACTOR,
+      openedAt: localIso,
+    });
+    return { opened: true };
+  });
+}
+
+/** "2026-12-14" → "14 Dec 2026", as PettyCashOpenGuard writes dates. */
+function formatDayKey(dayKey) {
+  const [y, m, d] = dayKey.split("-").map(Number);
+  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1];
+  return `${d} ${month} ${y}`;
+}
+
+/**
+ * Tells the bell that an account's register did not open because earlier
+ * days still wait for Verify & Lock. One per account per day: a retried run
+ * rewrites the same document.
+ */
+async function notifyAutoOpenBlocked(db, accountId, accountName, dayKey, pendingDays) {
+  const days = pendingDays.map(formatDayKey);
+  const which = days.length === 1
+    ? `the ${days[0]} register is`
+    : `${days.length} earlier registers are (${days.join(", ")})`;
+  const id = `petty_open_blocked_${accountId}_${dayKey}`;
+  await db.collection("notifications").doc(id).set({
+    id,
+    title: `${accountName || "Petty cash"}: today's register did not open`,
+    message: `The 8 AM auto-open was skipped because ${which} still pending verification. ` +
+      "Verify & Lock in Finance → Petty Cash; today's register then opens by itself.",
+    timestamp: Timestamp.now(),
+    isRead: false,
+    type: "system",
+    relatedId: accountId,
+    userName: AUTO_OPEN_ACTOR,
   });
 }
 
 /**
  * Every day at 08:00 Riyadh time, opens today's petty cash session for each
- * active petty cash account. An account whose previous session was never
- * closed is skipped, since that day still needs its cash count; the manual
- * "Open Session" button stays available for it once it's closed.
+ * active petty cash account. An account with an earlier day still open or
+ * still waiting for Verify & Lock is skipped (and the bell says so); that
+ * Verify & Lock then opens today's register from the app.
  */
 exports.autoOpenPettyCashSessions = onSchedule(
   { schedule: "0 8 * * *", timeZone: PETTY_CASH_TZ, retryCount: 3 },
@@ -593,7 +651,7 @@ exports.autoOpenPettyCashSessions = onSchedule(
         continue;
       }
 
-      if (result === "opened") {
+      if (result.opened) {
         logger.info(`Opened petty cash session for ${doc.id} on ${dayKey}`);
         await db
           .collection("finance_audit_log")
@@ -608,7 +666,11 @@ exports.autoOpenPettyCashSessions = onSchedule(
           })
           .catch(() => {});
       } else {
-        logger.info(`Skipped petty cash auto-open for ${doc.id}: ${result}`);
+        logger.info(`Skipped petty cash auto-open for ${doc.id}: ${result.reason}`);
+        if (result.pendingDays.length > 0) {
+          await notifyAutoOpenBlocked(db, doc.id, account.name, dayKey, result.pendingDays)
+            .catch((err) => logger.error(`Petty cash blocked notice failed for ${doc.id}`, err));
+        }
       }
     }
   }
