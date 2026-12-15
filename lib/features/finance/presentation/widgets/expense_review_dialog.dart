@@ -825,7 +825,11 @@ class _ExpenseReviewDialogState extends State<_ExpenseReviewDialog> {
               child: finDialogActionButton(
                 onPressed: _canApproveNow ? _submitApproval : null,
                 label: expense.isNonWallet ? 'Approve' : 'Approve & Pay',
-                backgroundColor: FinDT.success,
+                // Grey until the consent box is ticked, so it doesn't look
+                // clickable. Stays green while the approval is in flight.
+                backgroundColor: _canApproveNow || _busy
+                    ? FinDT.success
+                    : FinDT.textMuted,
                 icon: Icons.check_circle_outline_rounded,
                 isLoading: _busy,
               ),
