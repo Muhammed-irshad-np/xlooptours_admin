@@ -20,9 +20,9 @@ enum VerifyReviewOutcome {
   resolveDiscrepancy,
 }
 
-/// Review screen behind "Verify & Lock Day": every expense of the session
-/// with totals, shown whether the day balanced or not, so the verifier sees
-/// what they are locking.
+/// Review screen behind "Verify & Lock Day": every movement of the session
+/// (money in and money out) with totals, shown whether the day balanced or
+/// not, so the verifier sees what they are locking.
 ///
 /// A balanced day is verified from here through [onVerify]. With a
 /// discrepancy the screen returns [VerifyReviewOutcome.resolveDiscrepancy]
@@ -68,6 +68,7 @@ class _VerifySessionReviewDialogState
     extends State<_VerifySessionReviewDialog> {
   static final _fmt = NumberFormat('#,##0.00', 'en_US');
   bool _busy = false;
+  SessionMoneyDirection? _filter;
 
   PettyCashSessionEntity get _s => widget.session;
   double get _discrepancy => _s.discrepancy ?? 0.0;
@@ -115,7 +116,7 @@ class _VerifySessionReviewDialogState
                   }
                   if (snap.hasError) {
                     return _centerNote(
-                      'Could not load the expenses: ${snap.error}',
+                      'Could not load the session movements: ${snap.error}',
                       FinDT.danger,
                     );
                   }
@@ -185,20 +186,34 @@ class _VerifySessionReviewDialogState
     );
   }
 
-  /// Opening → in → out → expected vs counted, so the list below can be
-  /// checked against the closing figure.
+  /// Opening + in − out (± other) = expected, then counted and the
+  /// difference, so the list below can be checked against the closing.
+  ///
+  /// "Other" is whatever the in/out totals do not explain: it only shows on
+  /// sessions closed before voids of earlier payments and manual
+  /// adjustments were counted as money in/out.
   Widget _buildFigures() {
     final diffColor = _isBalanced ? FinDT.success : FinDT.danger;
     final diffText = _isBalanced
         ? 'Balanced'
         : '${_discrepancy > 0 ? '+' : '−'}'
               '${_fmt.format(_discrepancy.abs())}';
+    final other = _round2(
+      _s.expectedClosingBalance -
+          (_s.openingBalance + _s.deposits - _s.totalExpenses),
+    );
     final tiles = [
       _figure('OPENING', _fmt.format(_s.openingBalance), FinDT.textPrimary),
-      _figure('MONEY IN', _fmt.format(_s.deposits), FinDT.success),
-      _figure('EXPENSES', _fmt.format(_s.totalExpenses), FinDT.danger),
+      _figure('+ MONEY IN', _fmt.format(_s.deposits), FinDT.success),
+      _figure('− MONEY OUT', _fmt.format(_s.totalExpenses), FinDT.danger),
+      if (other != 0)
+        _figure(
+          '± OTHER',
+          '${other > 0 ? '+' : '−'}${_fmt.format(other.abs())}',
+          const Color(0xFFD97706),
+        ),
       _figure(
-        'EXPECTED',
+        '= EXPECTED',
         _fmt.format(_s.expectedClosingBalance),
         FinDT.textPrimary,
       ),
@@ -212,6 +227,8 @@ class _VerifySessionReviewDialogState
       child: Wrap(spacing: 8.w, runSpacing: 8.h, children: tiles),
     );
   }
+
+  static double _round2(double v) => (v * 100).round() / 100;
 
   Widget _figure(String label, String value, Color color) {
     return Container(
@@ -252,68 +269,176 @@ class _VerifySessionReviewDialogState
   Widget _buildList(List<SessionExpenseItem> items) {
     if (items.isEmpty) {
       return _centerNote(
-        'No expenses were paid from this drawer during the session.',
+        'No money went in or out of this drawer during the session.',
         FinDT.textSecondary,
       );
     }
     final sorted = [...items]..sort((a, b) => a.date.compareTo(b.date));
-    double cash = 0, stc = 0;
+    var inMinor = 0, outMinor = 0, nIn = 0, nOut = 0;
     for (final it in sorted) {
-      if (it.bucket == FundBucket.stcPay) {
-        stc += it.amount;
-      } else {
-        cash += it.amount;
+      final m = (it.amount * 100).round();
+      if (it.isMoneyIn) {
+        inMinor += m;
+        nIn++;
+      } else if (it.isMoneyOut) {
+        outMinor += m;
+        nOut++;
       }
     }
+    final shown = _filter == null
+        ? sorted
+        : sorted.where((it) => it.direction == _filter).toList();
+
+    // The list is read from the ledger now; the chips are what the closing
+    // recorded. They differ only if something was posted or voided after
+    // the register closed, or on registers closed by an older version.
+    final recordedIn = (_s.deposits * 100).round();
+    final recordedOut = (_s.totalExpenses * 100).round();
+    final mismatch = inMinor != recordedIn || outMinor != recordedOut;
 
     return Column(
       children: [
+        _filterBar(sorted.length, nIn, nOut),
+        if (mismatch)
+          _mismatchNote(inMinor, outMinor, recordedIn, recordedOut),
         _row(
           header: true,
           ref: 'REFERENCE',
-          what: 'CATEGORY • TYPE',
-          who: 'PAID BY / FOR',
-          from: 'FROM',
+          what: 'CATEGORY • DETAILS',
+          who: 'BY / FOR',
+          from: 'BUCKET',
           amount: 'AMOUNT (SAR)',
         ),
         Divider(height: 1, color: FinDT.borderLight),
         Expanded(
-          child: ListView.separated(
-            itemCount: sorted.length,
-            separatorBuilder: (_, __) =>
-                Divider(height: 1, color: FinDT.borderLight),
-            itemBuilder: (_, i) => _itemRow(sorted[i]),
-          ),
+          child: shown.isEmpty
+              ? _centerNote(
+                  _filter == SessionMoneyDirection.moneyIn
+                      ? 'No money came into this drawer during the session.'
+                      : 'No money went out of this drawer during the session.',
+                  FinDT.textSecondary,
+                )
+              : ListView.separated(
+                  itemCount: shown.length,
+                  separatorBuilder: (_, __) =>
+                      Divider(height: 1, color: FinDT.borderLight),
+                  itemBuilder: (_, i) => _itemRow(shown[i]),
+                ),
         ),
         Divider(height: 1, color: FinDT.border),
-        Container(
-          color: FinDT.bgPage,
-          padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${sorted.length} expense${sorted.length == 1 ? '' : 's'}'
-                  '  •  Cash ${_fmt.format(cash)}'
-                  '  •  STC Pay ${_fmt.format(stc)}',
-                  style: GoogleFonts.inter(
-                    fontSize: 11.sp,
-                    color: FinDT.textSecondary,
-                  ),
-                ),
-              ),
-              Text(
-                'Total ${_fmt.format(cash + stc)} SAR',
-                style: GoogleFonts.inter(
-                  fontSize: 13.sp,
-                  fontWeight: FontWeight.w700,
-                  color: FinDT.textPrimary,
-                ),
-              ),
-            ],
-          ),
-        ),
+        _totalsBar(sorted, inMinor, outMinor),
       ],
+    );
+  }
+
+  Widget _filterBar(int nAll, int nIn, int nOut) {
+    Widget chip(String label, SessionMoneyDirection? value, Color color) {
+      final selected = _filter == value;
+      return ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        showCheckmark: false,
+        labelStyle: GoogleFonts.inter(
+          fontSize: 11.sp,
+          fontWeight: FontWeight.w600,
+          color: selected ? Colors.white : color,
+        ),
+        selectedColor: color,
+        backgroundColor: Colors.white,
+        side: BorderSide(color: selected ? color : FinDT.border),
+        visualDensity: VisualDensity.compact,
+        onSelected: (_) => setState(() => _filter = value),
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 8.h),
+      child: Wrap(
+        spacing: 8.w,
+        runSpacing: 6.h,
+        children: [
+          chip('All ($nAll)', null, FinDT.textPrimary),
+          chip('Money in ($nIn)', SessionMoneyDirection.moneyIn, FinDT.success),
+          chip('Money out ($nOut)', SessionMoneyDirection.moneyOut, FinDT.danger),
+        ],
+      ),
+    );
+  }
+
+  Widget _mismatchNote(int inMinor, int outMinor, int recIn, int recOut) {
+    String f(int m) => _fmt.format(m / 100);
+    return Container(
+      width: double.infinity,
+      margin: EdgeInsets.fromLTRB(16.w, 0, 16.w, 8.h),
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: const Color(0xFFD97706).withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8.r),
+        border: Border.all(
+          color: const Color(0xFFD97706).withValues(alpha: 0.35),
+        ),
+      ),
+      child: Text(
+        'This list adds up to in ${f(inMinor)} / out ${f(outMinor)}, but the '
+        'closing recorded in ${f(recIn)} / out ${f(recOut)}. Something was '
+        'posted or voided after the register closed, or it was closed by an '
+        'older version of the app. Check the rows before locking the day.',
+        style: GoogleFonts.inter(
+          fontSize: 11.sp,
+          color: const Color(0xFF92400E),
+          height: 1.35,
+        ),
+      ),
+    );
+  }
+
+  Widget _totalsBar(List<SessionExpenseItem> all, int inMinor, int outMinor) {
+    String f(int m) => _fmt.format(m / 100);
+    int sumWhere(bool Function(SessionExpenseItem) test) => all
+        .where(test)
+        .fold(0, (s, it) => s + (it.amount * 100).round());
+    final dir = _filter;
+    final String left;
+    final String right;
+    if (dir == null) {
+      final net = inMinor - outMinor;
+      left = 'In ${f(inMinor)}  •  Out ${f(outMinor)}';
+      right = 'Net ${net >= 0 ? '+' : '−'}${f(net.abs())} SAR';
+    } else {
+      final cash = sumWhere(
+        (it) => it.direction == dir && it.bucket != FundBucket.stcPay,
+      );
+      final stc = sumWhere(
+        (it) => it.direction == dir && it.bucket == FundBucket.stcPay,
+      );
+      left = 'Cash ${f(cash)}  •  STC Pay ${f(stc)}';
+      right = '${dir == SessionMoneyDirection.moneyIn ? 'In' : 'Out'} '
+          '${f(cash + stc)} SAR';
+    }
+    return Container(
+      color: FinDT.bgPage,
+      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              left,
+              style: GoogleFonts.inter(
+                fontSize: 11.sp,
+                color: FinDT.textSecondary,
+              ),
+            ),
+          ),
+          Text(
+            right,
+            style: GoogleFonts.inter(
+              fontSize: 13.sp,
+              fontWeight: FontWeight.w700,
+              color: FinDT.textPrimary,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -329,14 +454,25 @@ class _VerifySessionReviewDialogState
     final who = (it.employeeName ?? '').trim().isNotEmpty
         ? '${it.performedBy} → ${it.employeeName}'
         : it.performedBy;
+    String bucketName(FundBucket b) =>
+        b == FundBucket.stcPay ? 'STC Pay' : 'Cash';
+    final amount = _fmt.format(it.amount);
+    final (String signed, Color color) = switch (it.direction) {
+      SessionMoneyDirection.moneyIn => ('+$amount', FinDT.success),
+      SessionMoneyDirection.moneyOut => ('−$amount', FinDT.danger),
+      SessionMoneyDirection.internal => ('⇄ $amount', FinDT.textMuted),
+    };
     return _row(
       ref: it.referenceNumber,
-      refSub: DateFormat('h:mm a').format(it.date),
+      refSub: DateFormat('d MMM, h:mm a').format(it.date),
       what: what.isEmpty ? it.title : what,
       whatSub: what.isEmpty ? null : it.title,
       who: who,
-      from: it.bucket == FundBucket.stcPay ? 'STC Pay' : 'Cash',
-      amount: _fmt.format(it.amount),
+      from: it.toBucket != null
+          ? '${bucketName(it.bucket)} → ${bucketName(it.toBucket!)}'
+          : bucketName(it.bucket),
+      amount: signed,
+      amountColor: color,
       status: unusual ? status : null,
       receipt: _receiptButton(it),
     );
@@ -382,6 +518,7 @@ class _VerifySessionReviewDialogState
     required String who,
     required String from,
     required String amount,
+    Color? amountColor,
     String? status,
     Widget? receipt,
   }) {
@@ -392,7 +529,12 @@ class _VerifySessionReviewDialogState
       letterSpacing: header ? 0.4 : null,
     );
     final sub = GoogleFonts.inter(fontSize: 10.sp, color: FinDT.textMuted);
-    Widget cell(String text, String? subText, {TextAlign? align}) => Column(
+    Widget cell(
+      String text,
+      String? subText, {
+      TextAlign? align,
+      Color? color,
+    }) => Column(
       crossAxisAlignment: align == TextAlign.right
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.start,
@@ -400,7 +542,7 @@ class _VerifySessionReviewDialogState
       children: [
         Text(
           text,
-          style: main(),
+          style: main(color),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           textAlign: align,
@@ -427,7 +569,12 @@ class _VerifySessionReviewDialogState
           Expanded(flex: 2, child: cell(from, null)),
           Expanded(
             flex: 3,
-            child: cell(amount, status, align: TextAlign.right),
+            child: cell(
+              amount,
+              status,
+              align: TextAlign.right,
+              color: amountColor,
+            ),
           ),
           SizedBox(width: 40.w, child: receipt),
         ],

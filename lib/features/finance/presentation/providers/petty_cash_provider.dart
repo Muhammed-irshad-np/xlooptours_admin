@@ -253,4 +253,11 @@ class PettyCashProvider with ChangeNotifier {
   ) async {
     return await getSessionExpensesUseCase(session);
   }
+
+  /// Every movement of the session: money out, money in and Cash↔STC
+  /// rebalances, counted the same way as the totals stored at closing.
+  Future<List<SessionExpenseItem>> getSessionMovements(
+    PettyCashSessionEntity session,
+  ) =>
+      financeRepository.getSessionMovements(session);
 }

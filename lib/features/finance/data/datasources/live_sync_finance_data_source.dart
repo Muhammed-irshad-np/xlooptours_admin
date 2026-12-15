@@ -319,10 +319,10 @@ class LiveSyncFinanceDataSource implements FinanceRemoteDataSource {
       inner.uploadClosingSheet(file, sessionId);
 
   @override
-  Future<List<SessionExpenseItem>> getSessionExpenses(
+  Future<List<SessionExpenseItem>> getSessionMovements(
     PettyCashSessionEntity session,
   ) =>
-      inner.getSessionExpenses(session);
+      inner.getSessionMovements(session);
 
   @override
   Future<LedgerDayTotals> getLedgerDayTotals(

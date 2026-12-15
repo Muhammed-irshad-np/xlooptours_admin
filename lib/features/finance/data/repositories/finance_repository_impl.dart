@@ -276,10 +276,10 @@ class FinanceRepositoryImpl implements FinanceRepository {
       remoteDataSource.uploadClosingSheet(file, sessionId);
 
   @override
-  Future<List<SessionExpenseItem>> getSessionExpenses(
+  Future<List<SessionExpenseItem>> getSessionMovements(
     PettyCashSessionEntity session,
   ) =>
-      remoteDataSource.getSessionExpenses(session);
+      remoteDataSource.getSessionMovements(session);
 
   @override
   Future<LedgerDayTotals> getLedgerDayTotals(String accountId, DateTime day, {DateTime? sessionOpenedAt}) =>

@@ -15,6 +15,7 @@ import '../../domain/entities/ledger_day_totals.dart';
 import '../../domain/entities/petty_cash_session_entity.dart';
 import '../../domain/entities/petty_cash_close_request.dart';
 import '../../domain/services/petty_cash_close_calculator.dart';
+import '../../domain/services/session_ledger_classifier.dart';
 import '../../domain/entities/post_fund_request.dart';
 import '../../domain/entities/salary_entity.dart';
 import '../../domain/entities/session_expense_item.dart';
@@ -155,7 +156,9 @@ abstract class FinanceRemoteDataSource {
   });
   Future<FundAccountModel> getFundAccountById(String accountId);
   Future<String> uploadClosingSheet(XFile file, String sessionId);
-  Future<List<SessionExpenseItem>> getSessionExpenses(PettyCashSessionEntity session);
+  /// Every movement of the session window: money out, money in and
+  /// Cash↔STC rebalances, each tagged with its [SessionMoneyDirection].
+  Future<List<SessionExpenseItem>> getSessionMovements(PettyCashSessionEntity session);
   Future<LedgerDayTotals> getLedgerDayTotals(String accountId, DateTime day, {DateTime? sessionOpenedAt});
   Future<bool> isDayLocked(String fundAccountId, DateTime day);
 
@@ -2278,71 +2281,46 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     final end = start.add(const Duration(days: 1));
     // Fetch account txs and filter in memory (avoids composite index issues).
     final all = await getTransactionsForAccount(accountId);
-    double cashIn = 0, stcIn = 0, cashOut = 0, stcOut = 0, otherIn = 0, otherOut = 0;
-    for (final tx in all) {
-      if (tx.isReversed) continue;
+    final window = all.where((tx) {
       if (sessionOpenedAt != null) {
         // A register covers everything posted since it was opened, even
         // when it stays open past midnight. Earlier postings are already in
         // the opening balance snapshot. Filtering by posting time (not the
         // row's date) keeps opening + in − out equal to the account balance.
-        if (tx.createdAt.isBefore(sessionOpenedAt)) continue;
-      } else if (tx.date.isBefore(start) || !tx.date.isBefore(end)) {
-        continue;
+        return !tx.createdAt.isBefore(sessionOpenedAt);
       }
+      return !tx.date.isBefore(start) && tx.date.isBefore(end);
+    }).toList();
 
-      // Reversals (e.g. voided expense payments) are skipped entirely.
-      // The original transaction is already excluded via isReversed=true,
-      // so skipping the reversal too means the voided pair cancels out
-      // cleanly — as if the transaction never happened.
-      if (tx.type == FundTransactionType.reversal) {
-        continue;
-      }
-
-      final isIn = tx.type == FundTransactionType.deposit ||
-          (tx.type == FundTransactionType.transfer &&
-              tx.balanceAfter > tx.balanceBefore);
-      final isOut = tx.type == FundTransactionType.withdrawal ||
-          tx.type == FundTransactionType.expensePayment ||
-          (tx.type == FundTransactionType.transfer &&
-              tx.balanceAfter < tx.balanceBefore);
-      if (isIn) {
-        if (tx.bucket == FundBucket.cash) {
-          cashIn += tx.amount;
-        } else if (tx.bucket == FundBucket.stcPay) {
-          stcIn += tx.amount;
+    var cashIn = 0, stcIn = 0, cashOut = 0, stcOut = 0;
+    for (final (tx, dir) in SessionLedgerClassifier.classify(window)) {
+      final minor = tx.resolvedAmountMinor;
+      // Rows on the account as a whole (no bucket) count as Cash.
+      final stc = tx.bucket == FundBucket.stcPay;
+      if (dir == SessionMoneyDirection.moneyIn) {
+        if (stc) {
+          stcIn += minor;
         } else {
-          // Split unknown total evenly attribution: treat as cash for petty
-          cashIn += tx.amount;
+          cashIn += minor;
         }
-      } else if (isOut) {
-        if (tx.bucket == FundBucket.cash) {
-          cashOut += tx.amount;
-        } else if (tx.bucket == FundBucket.stcPay) {
-          stcOut += tx.amount;
+      } else if (dir == SessionMoneyDirection.moneyOut) {
+        if (stc) {
+          stcOut += minor;
         } else {
-          cashOut += tx.amount;
-        }
-      } else if (tx.type == FundTransactionType.adjustment) {
-        if (tx.balanceAfter >= tx.balanceBefore) {
-          otherIn += tx.amount;
-        } else {
-          otherOut += tx.amount;
+          cashOut += minor;
         }
       }
     }
     return LedgerDayTotals(
-      cashDeposits: cashIn,
-      stcPayDeposits: stcIn,
-      cashExpenses: cashOut,
-      stcPayExpenses: stcOut,
-      otherIn: otherIn,
-      otherOut: otherOut,
+      cashDeposits: cashIn / 100.0,
+      stcPayDeposits: stcIn / 100.0,
+      cashExpenses: cashOut / 100.0,
+      stcPayExpenses: stcOut / 100.0,
     );
   }
 
   @override
-  Future<List<SessionExpenseItem>> getSessionExpenses(
+  Future<List<SessionExpenseItem>> getSessionMovements(
     PettyCashSessionEntity session,
   ) async {
     final start = DateTime(session.date.year, session.date.month, session.date.day);
@@ -2356,29 +2334,18 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     final end = DateTime(lastDay.year, lastDay.month, lastDay.day)
         .add(const Duration(days: 1));
 
-    // 1. Fetch transactions for account and filter for this session
+    // 1. The account's rows inside the session window, sorted the same way
+    // the closing totals were counted (see getLedgerDayTotals).
     final allTxs = await getTransactionsForAccount(session.fundAccountId);
-    final sessionTxs = <FundTransactionModel>[];
-    for (final tx in allTxs) {
-      if (tx.isReversed) continue;
+    final window = allTxs.where((tx) {
       if (spansPostings) {
-        if (tx.createdAt.isBefore(session.createdAt)) continue;
-        if (closedAt != null && !isOpen && tx.createdAt.isAfter(closedAt)) {
-          continue;
-        }
-      } else if (tx.date.isBefore(start) || !tx.date.isBefore(end)) {
-        continue;
+        if (tx.createdAt.isBefore(session.createdAt)) return false;
+        if (!isOpen && tx.createdAt.isAfter(closedAt!)) return false;
+        return true;
       }
-      if (tx.type == FundTransactionType.reversal) continue;
-
-      final isOut = tx.type == FundTransactionType.withdrawal ||
-          tx.type == FundTransactionType.expensePayment ||
-          (tx.type == FundTransactionType.transfer &&
-              tx.balanceAfter < tx.balanceBefore);
-      if (isOut) {
-        sessionTxs.add(tx);
-      }
-    }
+      return !tx.date.isBefore(start) && tx.date.isBefore(end);
+    }).toList();
+    final sessionTxs = SessionLedgerClassifier.classify(window);
 
     // 2. Fetch all expenses for account
     final allExpenses = await getExpensesByAccount(session.fundAccountId);
@@ -2391,7 +2358,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     final items = <SessionExpenseItem>[];
     final matchedExpenseIds = <String>{};
 
-    for (final tx in sessionTxs) {
+    for (final (tx, direction) in sessionTxs) {
       ExpenseModel? matched;
       if (tx.referenceExpenseId != null) {
         matched = expenseMap[tx.referenceExpenseId];
@@ -2401,8 +2368,12 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         matchedExpenseIds.add(matched.id);
       }
 
-      final refNum = matched?.referenceNumber ??
-          (tx.id.length >= 6 ? 'TX-${tx.id.substring(0, 6).toUpperCase()}' : 'TX-${tx.id.toUpperCase()}');
+      if (direction != SessionMoneyDirection.moneyOut) {
+        items.add(_incomingSessionItem(tx, direction, matched));
+        continue;
+      }
+
+      final refNum = matched?.referenceNumber ?? tx.displayReference;
 
       final title = (matched?.description != null && matched!.description!.isNotEmpty)
           ? matched.description!
@@ -2476,6 +2447,48 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
 
     items.sort((a, b) => b.date.compareTo(a.date));
     return items;
+  }
+
+  /// A row of money coming in (deposit, transfer in, void refund, upward
+  /// adjustment) or a Cash↔STC rebalance, for the session movement list.
+  SessionExpenseItem _incomingSessionItem(
+    FundTransactionModel tx,
+    SessionMoneyDirection direction,
+    ExpenseModel? voidedExpense,
+  ) {
+    final isRebalance = direction == SessionMoneyDirection.internal;
+    final String category;
+    if (isRebalance) {
+      category = 'Cash ↔ STC Pay';
+    } else if (tx.type == FundTransactionType.reversal) {
+      category = 'Void refund';
+    } else if (tx.type == FundTransactionType.transfer) {
+      category = 'Transfer in';
+    } else {
+      category = tx.type.displayName;
+    }
+    final toBucket = !isRebalance
+        ? null
+        : (tx.bucket == FundBucket.stcPay ? FundBucket.cash : FundBucket.stcPay);
+    return SessionExpenseItem(
+      id: tx.id,
+      transactionId: tx.id,
+      expenseId: voidedExpense?.id,
+      referenceNumber: tx.displayReference,
+      title: tx.description,
+      category: category,
+      expenseType: '',
+      amount: tx.amount,
+      bucket: tx.bucket,
+      date: tx.date,
+      performedBy: tx.performedBy,
+      notes: tx.auditNote,
+      status: '',
+      originalExpense: voidedExpense,
+      originalTransaction: tx,
+      direction: direction,
+      toBucket: toBucket,
+    );
   }
 
   @override
