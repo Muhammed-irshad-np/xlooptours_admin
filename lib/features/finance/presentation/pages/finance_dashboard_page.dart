@@ -193,6 +193,19 @@ class _FinanceDashboardPageState extends State<FinanceDashboardPage>
               ? p.awaitingIssueCount
               : 0),
     );
+    // Expenses not paid yet on the accounts this user sees: the same figure
+    // as the "All Accounts · N pending" tab of the expense list.
+    final visibleAccountIds =
+        context.visibleFundAccounts().map((a) => a.id).toSet();
+    final expensesPending = context.select<FinanceProvider, int>(
+      (p) => p.walletCommitments
+          .where((e) => visibleAccountIds.contains(e.fundAccountId))
+          .length,
+    );
+    // Salaries still pending for the month the Salaries tab shows.
+    final salariesPending = context.select<SalaryProvider, int>(
+      (p) => p.pendingCount,
+    );
     // A tab the user can no longer see (e.g. after a role change) falls
     // back to Overview.
     final selectedTab =
@@ -222,7 +235,11 @@ class _FinanceDashboardPageState extends State<FinanceDashboardPage>
                   padding: EdgeInsets.fromLTRB(28.w, 20.h, 28.w, 0),
                   child: FinanceNavTabs(
                     tabs: tabs,
-                    badges: {FinanceTab.advances: advancesWaiting},
+                    badges: {
+                      FinanceTab.expenses: expensesPending,
+                      FinanceTab.advances: advancesWaiting,
+                      FinanceTab.salaries: salariesPending,
+                    },
                     selected: selectedTab,
                     onChanged: (tab) {
                       setState(() => _selectedTab = tab);

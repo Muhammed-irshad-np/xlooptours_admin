@@ -73,6 +73,35 @@ class SalaryProvider with ChangeNotifier {
       .where((p) => p.status == SalaryPaymentStatus.paid)
       .toList();
 
+  /// Staff payroll rows of the selected [period] still pending: everyone on
+  /// the payroll with no salary row yet or one still pending, plus pending
+  /// rows of people since taken off the payroll. Matches the Payroll
+  /// "Pending" filter.
+  int get payrollPendingCount {
+    final onPayroll = <String>{};
+    var count = 0;
+    for (final s in activeStructures) {
+      onPayroll.add(s.employeeId);
+      final p = paymentFor(s.employeeId);
+      if (p == null || p.status == SalaryPaymentStatus.pending) count++;
+    }
+    for (final p in salaryPayments) {
+      if (!onPayroll.contains(p.employeeId) &&
+          p.status == SalaryPaymentStatus.pending) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /// External staff trip settlements of the selected [period] still pending.
+  int get tripPendingCount => tripPayments
+      .where((p) => p.status == SalaryPaymentStatus.pending)
+      .length;
+
+  /// Everything pending on the Salaries tab for the selected [period].
+  int get pendingCount => payrollPendingCount + tripPendingCount;
+
   /// Net salary total still to be paid this month.
   double get totalPending =>
       pendingPayments.fold(0.0, (sum, p) => sum + p.netAmount);

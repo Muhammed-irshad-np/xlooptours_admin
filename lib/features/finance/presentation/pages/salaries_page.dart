@@ -334,7 +334,13 @@ class _SalariesPageState extends State<SalariesPage> {
   // ─── Toolbar ────────────────────────────────────────────────
 
   Widget _buildTabSwitcher(SalaryProvider provider) {
-    Widget tab(_SalaryTab value, String label, IconData icon, int count) {
+    Widget tab(
+      _SalaryTab value,
+      String label,
+      IconData icon,
+      int count,
+      int pending,
+    ) {
       final isSelected = _tab == value;
       return InkWell(
         onTap: () => setState(() => _tab = value),
@@ -363,6 +369,30 @@ class _SalariesPageState extends State<SalariesPage> {
                   color: isSelected ? Colors.white : FinDT.textSecondary,
                 ),
               ),
+              if (pending > 0) ...[
+                SizedBox(width: 6.w),
+                Tooltip(
+                  message: '$pending pending',
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 6.w,
+                      vertical: 1.h,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isSelected ? Colors.white : FinDT.warning,
+                      borderRadius: BorderRadius.circular(10.r),
+                    ),
+                    child: Text(
+                      '$pending',
+                      style: GoogleFonts.inter(
+                        fontSize: 10.sp,
+                        fontWeight: FontWeight.w700,
+                        color: isSelected ? FinDT.warning : Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -376,6 +406,7 @@ class _SalariesPageState extends State<SalariesPage> {
           'Staff Payroll',
           Icons.badge_outlined,
           provider.activeStructures.length,
+          provider.payrollPendingCount,
         ),
         SizedBox(width: 8.w),
         tab(
@@ -383,6 +414,7 @@ class _SalariesPageState extends State<SalariesPage> {
           'External Staff',
           Icons.local_taxi_outlined,
           provider.tripPayments.length,
+          provider.tripPendingCount,
         ),
       ],
     );
