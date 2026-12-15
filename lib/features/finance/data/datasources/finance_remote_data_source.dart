@@ -15,6 +15,7 @@ import '../../domain/entities/ledger_day_totals.dart';
 import '../../domain/entities/petty_cash_session_entity.dart';
 import '../../domain/entities/petty_cash_close_request.dart';
 import '../../domain/services/petty_cash_close_calculator.dart';
+import '../../domain/services/petty_cash_open_guard.dart';
 import '../../domain/services/session_ledger_classifier.dart';
 import '../../domain/entities/post_fund_request.dart';
 import '../../domain/entities/salary_entity.dart';
@@ -147,7 +148,10 @@ abstract class FinanceRemoteDataSource {
   /// Verifies and locks the day. For sessions whose variance was posted at
   /// closing, [resolution] says how a shortage is settled (salary recovery
   /// and/or write-off) or why an overage is accepted.
-  Future<void> verifyPettyCashSession({
+  ///
+  /// When this clears the last earlier day still outstanding, today's
+  /// register opens straight away and is returned; otherwise null.
+  Future<PettyCashSessionModel?> verifyPettyCashSession({
     required String sessionId,
     required String verifiedBy,
     required String? verifiedByUserId,
@@ -1639,8 +1643,12 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
           'This account has already been verified and locked for this date. Cannot open a new session.');
     }
 
-    // Guard 2: check if any session already exists for this calendar day
+    // Guard 2: every earlier day must be closed and verified & locked first.
     final allSessions = await getPettyCashSessions(session.fundAccountId);
+    final blocked = PettyCashOpenGuard.blockReason(allSessions, session.date);
+    if (blocked != null) throw StateError(blocked);
+
+    // Guard 3: check if any session already exists for this calendar day
     final targetDay =
         DateTime(session.date.year, session.date.month, session.date.day);
     for (final s in allSessions) {
@@ -1695,18 +1703,23 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       }
 
       // Re-check for sessions for this day (covers days opened before the
-      // slot documents existed).
+      // slot documents existed), and the earlier-days rule once more.
       final existing = await firestore
           .collection('petty_cash_sessions')
           .where('fundAccountId', isEqualTo: session.fundAccountId)
           .get();
-      for (final doc in existing.docs) {
-        final s = PettyCashSessionModel.fromJson(doc.data());
+      final existingSessions = existing.docs
+          .map((doc) => PettyCashSessionModel.fromJson(doc.data()))
+          .toList();
+      for (final s in existingSessions) {
         final sDay = DateTime(s.date.year, s.date.month, s.date.day);
         if (sDay == targetDay && s.id != session.id) {
           return 'A session already exists for this date';
         }
       }
+      final stillBlocked =
+          PettyCashOpenGuard.blockReason(existingSessions, session.date);
+      if (stillBlocked != null) return stillBlocked;
 
       final accSnap = await txn.get(_accounts.doc(session.fundAccountId));
       if (!accSnap.exists || accSnap.data() == null) {
@@ -2001,7 +2014,65 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
   }
 
   @override
-  Future<void> verifyPettyCashSession({
+  Future<PettyCashSessionModel?> verifyPettyCashSession({
+    required String sessionId,
+    required String verifiedBy,
+    required String? verifiedByUserId,
+    String? resolutionNotes,
+    PettyCashResolution? resolution,
+  }) async {
+    final fundAccountId = await _verifyAndLockSession(
+      sessionId: sessionId,
+      verifiedBy: verifiedBy,
+      verifiedByUserId: verifiedByUserId,
+      resolutionNotes: resolutionNotes,
+      resolution: resolution,
+    );
+    return _openTodayAfterVerify(fundAccountId);
+  }
+
+  /// A day that could not open at 8 AM because an earlier one was still
+  /// pending verification opens as soon as the last such day is locked, the
+  /// way the 8 AM run would have opened it. Before that hour nothing opens
+  /// here: the 8 AM run will. Returns the register opened, or null when
+  /// today stays as it is (it already has a register, or another earlier
+  /// day is still outstanding). Never throws: the verify has already
+  /// succeeded, and the Open button remains if this does not.
+  Future<PettyCashSessionModel?> _openTodayAfterVerify(
+    String fundAccountId,
+  ) async {
+    final now = DateTime.now();
+    if (now.hour < PettyCashOpenGuard.autoOpenHour) return null;
+    try {
+      final sessions = await getPettyCashSessions(fundAccountId);
+      final today = DateTime(now.year, now.month, now.day);
+      final todayTaken = sessions.any(
+        (s) => DateTime(s.date.year, s.date.month, s.date.day) == today,
+      );
+      if (todayTaken) return null;
+      if (PettyCashOpenGuard.blockReason(sessions, now) != null) return null;
+
+      final account = await _getFundAccountOrThrow(fundAccountId);
+      if (!account.isActive || !account.isPettyCash) return null;
+
+      // Opening balances are snapshotted from the account inside
+      // openPettyCashSession, which also re-applies every guard.
+      await openPettyCashSession(PettyCashSessionModel(
+        id: _uuid.v4(),
+        fundAccountId: fundAccountId,
+        date: now,
+        openedBy: PettyCashOpenGuard.openedAfterVerifyActor,
+        createdAt: now,
+      ));
+      return await getOpenSession(fundAccountId);
+    } catch (e) {
+      debugPrint('Petty cash open after verify skipped: $e');
+      return null;
+    }
+  }
+
+  /// Verifies and locks [sessionId]'s day; returns its fund account id.
+  Future<String> _verifyAndLockSession({
     required String sessionId,
     required String verifiedBy,
     required String? verifiedByUserId,
@@ -2018,7 +2089,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
       throw StateError('Only closed sessions can be verified');
     }
     if (!session.varianceCorrected) {
-      return _verifyLegacySession(
+      await _verifyLegacySession(
         ref: ref,
         session: session,
         sessionId: sessionId,
@@ -2026,6 +2097,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         verifiedByUserId: verifiedByUserId,
         resolutionNotes: resolutionNotes,
       );
+      return session.fundAccountId;
     }
 
     // The variance was already posted to the account at closing, so the
@@ -2214,6 +2286,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
           '${advance != null ? ' advance=${advance.id}' : ''}'
           '${writeOff != null ? ' expense=${writeOff.id}' : ''}',
     );
+    return session.fundAccountId;
   }
 
   /// Sessions closed before closing posted the variance: verifying only

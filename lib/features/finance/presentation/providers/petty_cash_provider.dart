@@ -5,6 +5,7 @@ import '../../domain/entities/ledger_day_totals.dart';
 import '../../domain/entities/petty_cash_session_entity.dart';
 import '../../domain/entities/session_expense_item.dart';
 import '../../domain/repositories/finance_repository.dart';
+import '../../domain/services/petty_cash_open_guard.dart';
 import '../../domain/usecases/get_petty_cash_sessions_usecase.dart';
 import '../../domain/usecases/get_open_session_usecase.dart';
 import '../../domain/usecases/open_petty_cash_session_usecase.dart';
@@ -56,6 +57,11 @@ class PettyCashProvider with ChangeNotifier {
   String? get error => _error;
   LedgerDayTotals? get previewTotals => _previewTotals;
   bool get hasOpenSession => _currentSession != null;
+
+  /// Why today's register cannot open yet (an earlier day still open or
+  /// pending verification), or null when nothing earlier is outstanding.
+  String? get openBlockReason =>
+      PettyCashOpenGuard.blockReason(_sessions, DateTime.now());
 
   /// The selected account as last read from the server. Its Cash and STC
   /// Pay balances are what the open register is expected to hold.
@@ -160,7 +166,9 @@ class PettyCashProvider with ChangeNotifier {
     }
   }
 
-  Future<void> verifySession({
+  /// Verifies and locks a closed session. Returns today's register when
+  /// this verify cleared the way for it and it opened, otherwise null.
+  Future<PettyCashSessionEntity?> verifySession({
     required String sessionId,
     required String verifiedBy,
     required String? verifiedByUserId,
@@ -169,7 +177,7 @@ class PettyCashProvider with ChangeNotifier {
   }) async {
     _error = null;
     try {
-      await verifyPettyCashSessionUseCase(
+      final openedToday = await verifyPettyCashSessionUseCase(
         sessionId: sessionId,
         verifiedBy: verifiedBy,
         verifiedByUserId: verifiedByUserId,
@@ -182,6 +190,7 @@ class PettyCashProvider with ChangeNotifier {
       } else {
         notifyListeners();
       }
+      return openedToday;
     } catch (e) {
       _error = e.toString();
       debugPrint('Error verifying petty cash session: $e');
