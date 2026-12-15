@@ -2430,7 +2430,7 @@ class _PettyCashPageState extends State<PettyCashPage> {
       context: context,
       session: session,
       accountName: account?.name ?? 'Petty Cash Drawer',
-      items: provider.getSessionExpenses(session),
+      items: provider.getSessionMovements(session),
       onVerify: () => provider.verifySession(
         sessionId: session.id,
         verifiedBy: user?.actorLabel ?? 'Unknown',

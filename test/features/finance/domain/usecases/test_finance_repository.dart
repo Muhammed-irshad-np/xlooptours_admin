@@ -218,7 +218,7 @@ class FakeFinanceRepository implements FinanceRepository {
   ) async => [];
 
   @override
-  Future<List<SessionExpenseItem>> getSessionExpenses(
+  Future<List<SessionExpenseItem>> getSessionMovements(
     PettyCashSessionEntity session,
   ) async {
     if (sessionExpensesError != null) throw sessionExpensesError!;

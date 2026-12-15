@@ -9,6 +9,7 @@ class GetSessionExpensesUseCase {
   GetSessionExpensesUseCase(this.repository);
 
   Future<List<SessionExpenseItem>> call(PettyCashSessionEntity session) async {
-    return await repository.getSessionExpenses(session);
+    final movements = await repository.getSessionMovements(session);
+    return movements.where((m) => m.isMoneyOut).toList();
   }
 }
