@@ -255,7 +255,7 @@ class FinanceRepositoryImpl implements FinanceRepository {
       remoteDataSource.getFundAccountById(accountId);
 
   @override
-  Future<void> verifyPettyCashSession({
+  Future<PettyCashSessionEntity?> verifyPettyCashSession({
     required String sessionId,
     required String verifiedBy,
     required String? verifiedByUserId,
