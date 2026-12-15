@@ -112,7 +112,7 @@ abstract class FinanceRepository {
   });
   Future<FundAccountEntity> getFundAccountById(String accountId);
   Future<String> uploadClosingSheet(XFile file, String sessionId);
-  Future<List<SessionExpenseItem>> getSessionExpenses(PettyCashSessionEntity session);
+  Future<List<SessionExpenseItem>> getSessionMovements(PettyCashSessionEntity session);
   Future<LedgerDayTotals> getLedgerDayTotals(String accountId, DateTime day, {DateTime? sessionOpenedAt});
   Future<bool> isDayLocked(String fundAccountId, DateTime day);
 

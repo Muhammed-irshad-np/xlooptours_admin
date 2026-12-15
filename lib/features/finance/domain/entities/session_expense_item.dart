@@ -2,7 +2,17 @@ import 'package:equatable/equatable.dart';
 import 'expense_entity.dart';
 import 'fund_transaction_entity.dart';
 
-/// Represents a single expense record or ledger outflow that occurred
+/// Which way a register movement moved money.
+enum SessionMoneyDirection {
+  moneyIn,
+  moneyOut,
+
+  /// Moved between Cash and STC Pay; the account total did not change.
+  internal,
+}
+
+/// Represents a single money movement (an expense or ledger outflow, a
+/// deposit or other money in, or a Cash↔STC rebalance) that occurred
 /// during a specific daily petty cash session.
 class SessionExpenseItem extends Equatable {
   final String id;
@@ -23,6 +33,13 @@ class SessionExpenseItem extends Equatable {
   final String? employeeName;
   final ExpenseEntity? originalExpense;
   final FundTransactionEntity? originalTransaction;
+  final SessionMoneyDirection direction;
+
+  /// For a Cash↔STC rebalance: where the money went.
+  final FundBucket? toBucket;
+
+  bool get isMoneyIn => direction == SessionMoneyDirection.moneyIn;
+  bool get isMoneyOut => direction == SessionMoneyDirection.moneyOut;
 
   const SessionExpenseItem({
     required this.id,
@@ -43,6 +60,8 @@ class SessionExpenseItem extends Equatable {
     this.employeeName,
     this.originalExpense,
     this.originalTransaction,
+    this.direction = SessionMoneyDirection.moneyOut,
+    this.toBucket,
   });
 
   @override
@@ -63,5 +82,7 @@ class SessionExpenseItem extends Equatable {
         status,
         vehicleName,
         employeeName,
+        direction,
+        toBucket,
       ];
 }
