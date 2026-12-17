@@ -348,6 +348,8 @@ class _ExpenseReviewDialogState extends State<_ExpenseReviewDialog> {
         ('Payment details', expense.paymentDetails!),
       if (expense.description != null && expense.description!.isNotEmpty)
         ('Description', expense.description!),
+      if (expense.notes != null && expense.notes!.trim().isNotEmpty)
+        ('Notes', expense.notes!.trim()),
     ];
 
     return Container(
