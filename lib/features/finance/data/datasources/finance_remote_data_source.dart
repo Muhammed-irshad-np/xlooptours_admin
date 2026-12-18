@@ -3325,6 +3325,16 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
             0) {
       throw StateError('An advance cannot be issued before it was approved');
     }
+    // The account was chosen at request time and approved with it: the
+    // cashier pays from that account, never another.
+    if (advance.fundAccountId.isNotEmpty &&
+        fundAccountId != advance.fundAccountId) {
+      throw StateError(
+        'This advance was approved to be paid from '
+        '${advance.fundAccountName ?? advance.fundAccountId}; it cannot be '
+        'paid from another account',
+      );
+    }
     final account = await _getFundAccountOrThrow(fundAccountId);
     if (!account.isActive) {
       throw StateError('${account.name} is closed');

@@ -55,8 +55,8 @@ enum CashAdvanceStatus {
 class CashAdvanceEntity extends Equatable {
   final String id;
 
-  /// The account the money is paid from. On a request it is the account the
-  /// requester suggested; the cashier may pick another when issuing.
+  /// The account the money is paid from. It is chosen on the request and
+  /// approved with it; the cashier issues from this account, never another.
   final String fundAccountId;
   final String? fundAccountName;
   final String employeeId;

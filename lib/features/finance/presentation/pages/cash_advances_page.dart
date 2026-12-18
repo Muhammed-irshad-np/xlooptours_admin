@@ -1447,8 +1447,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                               SizedBox(width: 4.w),
                               Text(
                                 '${advance.fundAccountName ?? advance.fundAccountId}'
-                                '${advance.paymentMethod == null ? '' : ' · ${PettyBucketSelector.labelFor(advance.paymentMethod!)}'}'
-                                '${advance.isIssued ? '' : ' (suggested)'}',
+                                '${advance.paymentMethod == null ? '' : ' · ${PettyBucketSelector.labelFor(advance.paymentMethod!)}'}',
                                 style: GoogleFonts.inter(
                                   fontSize: 10.sp,
                                   fontWeight: FontWeight.w600,
@@ -2217,7 +2216,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                       AppDropdownFormField<String>(
                         initialValue: accountId,
                         decoration: finDialogInputDecoration(
-                          label: 'Pay From (suggested) *',
+                          label: 'Pay From *',
                           hint: 'Select fund account',
                           prefixIcon: Icons.account_balance_wallet_outlined,
                         ),
@@ -2243,8 +2242,8 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                       SizedBox(height: 12.h),
                       _noteBox(
                         'Nothing leaves the account yet. Someone else approves '
-                        'the request, then the cashier hands over the cash and '
-                        'picks the account it is paid from.',
+                        'the request, then the cashier hands over the cash '
+                        'from this account.',
                         FinDT.brand,
                         Icons.info_outline,
                       ),
@@ -2388,7 +2387,7 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                         '${a.requestedAt == null ? '' : ', ${DateFormat('d MMM y').format(a.requestedAt!)}'}',
                   ),
                   _summaryRow(
-                    'Suggested account',
+                    'Pay from',
                     a.fundAccountName ?? a.fundAccountId,
                   ),
                   _summaryRow(
@@ -2597,20 +2596,29 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
     BuildContext context,
     CashAdvanceEntity a,
   ) async {
-    final accounts = context
+    // The account was chosen when the advance was requested and approved
+    // with it, so the cashier pays from that account and cannot switch.
+    final accountName = a.fundAccountName ?? a.fundAccountId;
+    final matches = context
         .visibleFundAccounts()
-        .where((acc) => acc.currency == a.currency)
-        .toList();
-    if (accounts.isEmpty) {
+        .where((acc) => acc.id == a.fundAccountId);
+    if (matches.isEmpty) {
       _snack(
-        'You have no active ${a.currency} fund account to pay this advance from.',
+        'This advance is paid from $accountName, which is closed or not '
+        'assigned to you. Someone assigned to it must issue it.',
         error: true,
       );
       return;
     }
-    String accountId = accounts.any((acc) => acc.id == a.fundAccountId)
-        ? a.fundAccountId
-        : accounts.first.id;
+    final FundAccountEntity account = matches.first;
+    if (account.currency != a.currency) {
+      _snack(
+        '${account.name} holds ${account.currency}, but the advance is in '
+        '${a.currency}.',
+        error: true,
+      );
+      return;
+    }
     var paymentMethod = 'cash';
     final today = DateUtils.dateOnly(DateTime.now());
     final earliest = DateUtils.dateOnly(a.approvedAt ?? today);
@@ -2622,10 +2630,6 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setInner) {
-          final FundAccountEntity account = accounts.firstWhere(
-            (acc) => acc.id == accountId,
-            orElse: () => accounts.first,
-          );
           final isPetty = account.isPettyCash;
           final available = isPetty
               ? PettyBucketSelector.availableFor(account, paymentMethod)
@@ -2655,31 +2659,10 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                       '${a.approvedBy ?? 'unknown'}'
                           '${a.approvedAt == null ? '' : ', ${DateFormat('d MMM y').format(a.approvedAt!)}'}',
                     ),
-                    SizedBox(height: 8.h),
-                    AppDropdownFormField<String>(
-                      initialValue: accountId,
-                      decoration: finDialogInputDecoration(
-                        label: 'Pay From *',
-                        hint: 'Select fund account',
-                        prefixIcon: Icons.account_balance_wallet_outlined,
-                      ),
-                      style: GoogleFonts.inter(
-                        fontSize: 12.sp,
-                        color: FinDT.textPrimary,
-                      ),
-                      items: accounts
-                          .map(
-                            (acc) => DropdownMenuItem(
-                              value: acc.id,
-                              child: Text(
-                                '${acc.name} (${acc.currentBalance.toStringAsFixed(2)} ${acc.currency})',
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: isSaving
-                          ? null
-                          : (v) => setInner(() => accountId = v ?? accountId),
+                    _summaryRow(
+                      'Pay From',
+                      '${account.name} '
+                          '(${_money(account.currentBalance, account.currency)})',
                     ),
                     if (isPetty) ...[
                       SizedBox(height: 12.h),
@@ -2734,7 +2717,9 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                       _noteBox(
                         'Not enough in '
                         '${isPetty ? PettyBucketSelector.labelFor(paymentMethod) : account.name}: '
-                        '${_money(available, account.currency)} available.',
+                        '${_money(available, account.currency)} available. '
+                        'Top up ${account.name}, or cancel this advance and '
+                        'request it again from another account.',
                         FinDT.danger,
                         Icons.error_outline,
                       ),
