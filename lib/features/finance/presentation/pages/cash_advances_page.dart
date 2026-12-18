@@ -256,8 +256,16 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
         // Money figures count only advances whose cash was handed over.
         final issued = allAdvances.where((a) => a.isIssued);
         final totalIssued = issued.fold(0.0, (sum, a) => sum + a.amount);
-        final totalOutstanding =
-            issued.fold(0.0, (sum, a) => sum + a.outstanding);
+        // Only open advances are still owed; a written-off balance is a
+        // booked loss, shown on its own card.
+        final totalOutstanding = issued
+            .where((a) => a.isOpen)
+            .fold(0.0, (sum, a) => sum + a.outstanding);
+        final writtenOff = issued
+            .where((a) => a.status == CashAdvanceStatus.writtenOff)
+            .toList();
+        final totalWrittenOff =
+            writtenOff.fold(0.0, (sum, a) => sum + a.outstanding);
         final totalSettled =
             issued.fold(0.0, (sum, a) => sum + a.settledAmount);
         final activeCount = allAdvances.where((a) => a.isOpen).length;
@@ -396,10 +404,10 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
 
             // ── KPI Summary Cards ───────────────────────────────────
             GridView.count(
-              crossAxisCount: 4,
+              crossAxisCount: 5,
               mainAxisSpacing: 14.h,
               crossAxisSpacing: 14.w,
-              childAspectRatio: 1.8,
+              childAspectRatio: 1.45,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               children: [
@@ -416,6 +424,15 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
                   subtitle: '$activeCount active float(s)',
                   icon: Icons.pending_actions_rounded,
                   color: totalOutstanding > 0 ? FinDT.warning : FinDT.success,
+                ),
+                _buildKpiCard(
+                  title: 'Written Off',
+                  value: '${fmt.format(totalWrittenOff)} SAR',
+                  subtitle: '${writtenOff.length} advance(s) written off',
+                  icon: Icons.money_off_rounded,
+                  color: totalWrittenOff > 0
+                      ? FinDT.danger
+                      : FinDT.textSecondary,
                 ),
                 _buildKpiCard(
                   title: 'Settled to Date',
