@@ -462,11 +462,17 @@ class _VerifySessionReviewDialogState
       SessionMoneyDirection.moneyOut => ('−$amount', FinDT.danger),
       SessionMoneyDirection.internal => ('⇄ $amount', FinDT.textMuted),
     };
+    final receiptDay = it.earlierReceiptDate;
+    final whatSub = [
+      if (receiptDay != null)
+        'Receipt dated ${DateFormat('d MMM yyyy').format(receiptDay)}',
+      if (what.isNotEmpty) it.title,
+    ].join(' · ');
     return _row(
       ref: it.referenceNumber,
       refSub: DateFormat('d MMM, h:mm a').format(it.date),
       what: what.isEmpty ? it.title : what,
-      whatSub: what.isEmpty ? null : it.title,
+      whatSub: whatSub.isEmpty ? null : whatSub,
       who: who,
       from: it.toBucket != null
           ? '${bucketName(it.bucket)} → ${bucketName(it.toBucket!)}'
