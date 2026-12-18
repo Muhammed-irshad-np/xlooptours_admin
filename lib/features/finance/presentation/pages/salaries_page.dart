@@ -54,6 +54,15 @@ class _PayrollRow {
 
   bool get isTrip => kind == SalaryPaymentKind.tripSettlement;
 
+  /// Still to be paid this month: no row yet, pending or finalized. Paid rows
+  /// are done and voided rows are reversed history, so neither is owed.
+  bool get isUnpaid {
+    final status = payment?.status;
+    return status == null ||
+        status == SalaryPaymentStatus.pending ||
+        status == SalaryPaymentStatus.finalized;
+  }
+
   /// Basic salary, or the month's earnings for an external employee.
   double get basic => payment?.basicSalary ?? structure?.basicSalary ?? 0;
   int? get tripCount => payment?.tripCount;
@@ -630,9 +639,7 @@ class _SalariesPageState extends State<SalariesPage> {
     // "Pending" is computed live from the payroll list, not from generated
     // rows — an employee who hasn't been paid yet this month counts as
     // pending whether or not a salary_payments row exists for them.
-    final unpaidRows = rows
-        .where((r) => r.payment?.status != SalaryPaymentStatus.paid)
-        .toList();
+    final unpaidRows = rows.where((r) => r.isUnpaid).toList();
     final pending = _pendingTotals(unpaidRows);
     final totalPending = pending.gross;
     final currency = rows.isEmpty ? 'SAR' : rows.first.currency;
@@ -695,9 +702,7 @@ class _SalariesPageState extends State<SalariesPage> {
     List<_PayrollRow> rows,
     NumberFormat fmt,
   ) {
-    final unclosedRows = rows
-        .where((r) => r.payment?.status != SalaryPaymentStatus.paid)
-        .toList();
+    final unclosedRows = rows.where((r) => r.isUnpaid).toList();
     final notFinalized = rows
         .where((r) =>
             r.payment == null ||
