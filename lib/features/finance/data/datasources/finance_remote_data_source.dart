@@ -725,9 +725,12 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     );
 
     if (!existing.isNonWallet && existing.fundAccountId.isNotEmpty) {
-      // Parallelize day lock check and single target account document fetch
+      // The cash leaves when the expense is approved, so the ledger row is
+      // posted today. Check today's lock, not the receipt date: an old
+      // receipt whose day is already verified is paid from today's register.
+      final postingDay = DateTime.now();
       final results = await Future.wait([
-        isDayLocked(existing.fundAccountId, existing.date),
+        isDayLocked(existing.fundAccountId, postingDay),
         _accounts.doc(existing.fundAccountId).get(),
       ]);
       final dayLocked = results[0] as bool;
@@ -735,8 +738,9 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
 
       if (dayLocked) {
         throw StateError(
-          'Day ${DayLockEntity.dayKeyFrom(existing.date)} is locked '
-          'for this fund account after petty cash verification.',
+          'Today (${DayLockEntity.dayKeyFrom(postingDay)}) is already locked '
+          'for this fund account after petty cash verification, so nothing '
+          'can be paid from it today.',
         );
       }
       if (!accSnap.exists || accSnap.data() == null) {
@@ -817,8 +821,8 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         int? balAfterMinor;
 
         if (!expense.isNonWallet && expense.fundAccountId.isNotEmpty) {
-          final lockId =
-              DayLockEntity.lockId(expense.fundAccountId, expense.date);
+          // Same rule as the pre-check: the posting day (today) must be open.
+          final lockId = DayLockEntity.lockId(expense.fundAccountId, now);
           final lockSnap = await txn.get(_dayLocks.doc(lockId));
           if (lockSnap.exists) {
             throw Exception('Day was locked during approve');

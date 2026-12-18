@@ -2987,6 +2987,18 @@ class _PettyCashPageState extends State<PettyCashPage> {
                                                               color: FinDT.textSecondary,
                                                             ),
                                                           ),
+                                                          if (item.earlierReceiptDate != null) ...[
+                                                            Text('•', style: TextStyle(color: FinDT.border, fontSize: 10.sp)),
+                                                            Icon(Icons.history_rounded, size: 11.sp, color: FinDT.warning),
+                                                            Text(
+                                                              'Receipt dated ${DateFormat('dd MMM yyyy').format(item.earlierReceiptDate!)}',
+                                                              style: GoogleFonts.inter(
+                                                                fontSize: 10.sp,
+                                                                fontWeight: FontWeight.w600,
+                                                                color: FinDT.warning,
+                                                              ),
+                                                            ),
+                                                          ],
                                                           if (item.vehicleName != null && item.vehicleName!.isNotEmpty) ...[
                                                             Text('•', style: TextStyle(color: FinDT.border, fontSize: 10.sp)),
                                                             Icon(Icons.directions_car_outlined, size: 11.sp, color: FinDT.textMuted),
