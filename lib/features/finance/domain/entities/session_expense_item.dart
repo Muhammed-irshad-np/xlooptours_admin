@@ -38,6 +38,16 @@ class SessionExpenseItem extends Equatable {
   /// For a Cash↔STC rebalance: where the money went.
   final FundBucket? toBucket;
 
+  /// The receipt date of an expense dated on an earlier day than the day its
+  /// money left (an old receipt paid from this register), else null.
+  DateTime? get earlierReceiptDate {
+    final d = originalExpense?.date;
+    if (d == null) return null;
+    final receiptDay = DateTime(d.year, d.month, d.day);
+    final paidDay = DateTime(date.year, date.month, date.day);
+    return receiptDay.isBefore(paidDay) ? receiptDay : null;
+  }
+
   bool get isMoneyIn => direction == SessionMoneyDirection.moneyIn;
   bool get isMoneyOut => direction == SessionMoneyDirection.moneyOut;
 
