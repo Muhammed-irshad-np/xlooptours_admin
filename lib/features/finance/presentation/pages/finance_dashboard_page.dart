@@ -202,11 +202,6 @@ class _FinanceDashboardPageState extends State<FinanceDashboardPage>
           .where((e) => visibleAccountIds.contains(e.fundAccountId))
           .length,
     );
-    // Salaries and trip settlements due and still pending: last month's
-    // always, this month's only from the 25th.
-    final salariesPending = context.select<SalaryProvider, int>(
-      (p) => p.duePendingCount,
-    );
     // A tab the user can no longer see (e.g. after a role change) falls
     // back to Overview.
     final selectedTab =
@@ -239,7 +234,6 @@ class _FinanceDashboardPageState extends State<FinanceDashboardPage>
                     badges: {
                       FinanceTab.expenses: expensesPending,
                       FinanceTab.advances: advancesWaiting,
-                      FinanceTab.salaries: salariesPending,
                     },
                     selected: selectedTab,
                     onChanged: (tab) {

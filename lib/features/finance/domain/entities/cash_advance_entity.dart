@@ -51,6 +51,60 @@ enum CashAdvanceStatus {
       this == CashAdvanceStatus.approved;
 }
 
+/// How part of an advance was paid back.
+enum AdvanceSettlementMethod {
+  /// The employee handed cash back.
+  cashReturned,
+
+  /// The employee spent it and brought receipts (tracking-only expenses).
+  spent,
+
+  /// Withheld from a salary or external staff payment.
+  salary;
+
+  /// Cash handed back or receipts: settled directly, not through payroll.
+  bool get isDirect => this != AdvanceSettlementMethod.salary;
+}
+
+/// One settlement of an advance: a direct return or receipts, or a salary
+/// deduction. A settle with both cash and receipts records two.
+class AdvanceSettlement extends Equatable {
+  final AdvanceSettlementMethod method;
+  final double amount;
+  final DateTime at;
+  final String by;
+
+  /// [AdvanceSettlementMethod.cashReturned]: the account the cash went back
+  /// into.
+  final String? accountName;
+
+  /// [AdvanceSettlementMethod.spent]: reference numbers of the expenses.
+  final List<String> expenseRefs;
+
+  /// [AdvanceSettlementMethod.salary]: the payment it was withheld from,
+  /// its payroll month (`yyyy-MM`) and whether it was an external staff
+  /// payment rather than a salary.
+  final String? salaryPaymentId;
+  final String? salaryPeriod;
+  final bool isTripPayment;
+
+  const AdvanceSettlement({
+    required this.method,
+    required this.amount,
+    required this.at,
+    required this.by,
+    this.accountName,
+    this.expenseRefs = const [],
+    this.salaryPaymentId,
+    this.salaryPeriod,
+    this.isTripPayment = false,
+  });
+
+  @override
+  List<Object?> get props =>
+      [method, amount, at, by, accountName, salaryPaymentId, salaryPeriod];
+}
+
 /// Float / advance given to a staff member from a fund account.
 class CashAdvanceEntity extends Equatable {
   final String id;
@@ -112,6 +166,10 @@ class CashAdvanceEntity extends Equatable {
   final DateTime? writeOffRequestedAt;
   final String? writeOffReason;
 
+  /// How the settled part was paid back, oldest first. Empty on advances
+  /// settled before this was recorded; see [unrecordedSettled].
+  final List<AdvanceSettlement> settlements;
+
   const CashAdvanceEntity({
     required this.id,
     required this.fundAccountId,
@@ -150,7 +208,24 @@ class CashAdvanceEntity extends Equatable {
     this.writeOffRequestedByUserId,
     this.writeOffRequestedAt,
     this.writeOffReason,
+    this.settlements = const [],
   });
+
+  double _settledBy(bool Function(AdvanceSettlement) test) =>
+      settlements.where(test).fold(0.0, (sum, s) => sum + s.amount);
+
+  /// Paid back directly: cash handed back or receipts.
+  double get settledDirect => _settledBy((s) => s.method.isDirect);
+
+  /// Withheld from salaries or external staff payments.
+  double get settledBySalary =>
+      _settledBy((s) => s.method == AdvanceSettlementMethod.salary);
+
+  /// Settled before the method was recorded, so how is unknown.
+  double get unrecordedSettled {
+    final gap = settledAmount - settledDirect - settledBySalary;
+    return gap > 0.005 ? gap : 0;
+  }
 
   int get resolvedAmountMinor => amountMinor ?? (amount * 100).round();
 
@@ -211,6 +286,7 @@ class CashAdvanceEntity extends Equatable {
     Object? writeOffRequestedByUserId = _keep,
     Object? writeOffRequestedAt = _keep,
     Object? writeOffReason = _keep,
+    List<AdvanceSettlement>? settlements,
   }) {
     T? pick<T>(Object? v, T? current) =>
         identical(v, _keep) ? current : v as T?;
@@ -253,6 +329,7 @@ class CashAdvanceEntity extends Equatable {
           pick(writeOffRequestedByUserId, this.writeOffRequestedByUserId),
       writeOffRequestedAt: pick(writeOffRequestedAt, this.writeOffRequestedAt),
       writeOffReason: pick(writeOffReason, this.writeOffReason),
+      settlements: settlements ?? this.settlements,
     );
   }
 
@@ -267,6 +344,7 @@ class CashAdvanceEntity extends Equatable {
         issueLedgerEntryId,
         approvedAt,
         writeOffRequestedAt,
+        settlements,
       ];
 }
 
