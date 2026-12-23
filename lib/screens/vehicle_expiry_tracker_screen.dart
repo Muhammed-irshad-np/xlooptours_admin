@@ -1,4 +1,7 @@
+import 'package:xloop_invoice/features/vehicle/presentation/widgets/maintenance_driver_lookup.dart';
+import 'dart:async';
 import 'dart:ui';
+import 'package:xloop_invoice/features/employee/presentation/providers/employee_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -63,6 +66,11 @@ class _VehicleExpiryTrackerScreenState
       final maintenanceUseCase = sl<GetVehicleMaintenanceAlertsUseCase>();
 
       final vehicleProvider = context.read<VehicleProvider>();
+      // Maintenance cards name the vehicle's driver.
+      final employeeProvider = context.read<EmployeeProvider>();
+      if (employeeProvider.employees.isEmpty) {
+        unawaited(employeeProvider.fetchAllEmployees());
+      }
 
       final alerts = await expiryUseCase(includeAll: true);
       _allAlerts = alerts;
@@ -648,6 +656,12 @@ class _VehicleMaintenanceCardState extends State<_VehicleMaintenanceCard> {
   @override
   Widget build(BuildContext context) {
     final a = widget.alert;
+    // Watched so the driver fills in once employees finish loading.
+    final employeesLoaded =
+        context.watch<EmployeeProvider>().employees.isNotEmpty;
+    final driverLabel = employeesLoaded
+        ? currentDriverName(context, a.vehicle)
+        : (a.vehicle.currentDriverId == null ? null : 'Loading…');
     final isOverdue = a.isDateTrigger
         ? ((a.daysOverdue ?? 0) > 0)
         : a.kmOverdue > 0;
@@ -813,6 +827,22 @@ class _VehicleMaintenanceCardState extends State<_VehicleMaintenanceCard> {
                           ],
                         ),
                       ],
+                      SizedBox(height: 4.h),
+                      Wrap(
+                        spacing: 12.w,
+                        runSpacing: 4.h,
+                        children: [
+                          if (a.alertId != null)
+                            _MetaItem(
+                              icon: Icons.tag_rounded,
+                              text: 'Alert ID: ${a.alertId}',
+                            ),
+                          _MetaItem(
+                            icon: Icons.person_outline_rounded,
+                            text: 'Driver: ${driverLabel ?? 'No driver assigned'}',
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -977,6 +1007,22 @@ class _VehicleMaintenanceCardState extends State<_VehicleMaintenanceCard> {
     return notes;
   }
 
+  String _driverAt(
+    VehicleMaintenanceAlert mAlert,
+    String? stored,
+    DateTime? date,
+  ) {
+    final name = date == null
+        ? stored
+        : driverNameForEntry(
+            context,
+            mAlert.vehicle,
+            stored: stored,
+            date: date,
+          );
+    return name ?? 'No driver assigned';
+  }
+
   Widget _buildTimeline(VehicleMaintenanceAlert mAlert) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -985,7 +1031,9 @@ class _VehicleMaintenanceCardState extends State<_VehicleMaintenanceCard> {
         Divider(color: _DT.border, height: 1),
         SizedBox(height: 16.h),
         Text(
-          'Extension History',
+          mAlert.alertId != null
+              ? 'Extension History • Alert ID: ${mAlert.alertId}'
+              : 'Extension History',
           style: GoogleFonts.inter(
             fontWeight: FontWeight.w600, 
             fontSize: 13.sp, 
@@ -996,11 +1044,12 @@ class _VehicleMaintenanceCardState extends State<_VehicleMaintenanceCard> {
         // Step 0: Original Due
         _buildTimelineStep(
           title: 'Originally Due',
-          subtitle: mAlert.isDateTrigger
+          subtitle: (mAlert.isDateTrigger
               ? (mAlert.lastServiceDate != null
                   ? DateFormat('MMM dd, yyyy').format(mAlert.lastServiceDate!)
                   : 'Scheduled Date')
-              : '${mAlert.originalDueMileage} km',
+              : '${mAlert.originalDueMileage} km') +
+              '\nDriver at service: ${_driverAt(mAlert, mAlert.serviceDriverName, mAlert.lastServiceDate)}',
           icon: Icons.flag_outlined,
           color: _DT.textSecondary,
           isLast: mAlert.extensionHistory.isEmpty,
@@ -1019,7 +1068,7 @@ class _VehicleMaintenanceCardState extends State<_VehicleMaintenanceCard> {
 
           return _buildTimelineStep(
             title: titleText,
-            subtitle: '${DateFormat('MMM dd, yyyy').format(ext.date)} • By ${ext.performedBy ?? "Unknown"}\nReason: ${_cleanReason(ext.notes)}',
+            subtitle: '${DateFormat('MMM dd, yyyy').format(ext.date)} • By ${ext.performedBy ?? "Unknown"} • Driver: ${_driverAt(mAlert, ext.driverName, ext.date)}\nReason: ${_cleanReason(ext.notes)}',
             icon: Icons.history,
             color: _DT.brand,
             isLast: isLast,
@@ -1252,6 +1301,31 @@ class _VehicleFollowUpCardState extends State<_VehicleFollowUpCard> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _MetaItem extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _MetaItem({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13.sp, color: _DT.textSecondary),
+        SizedBox(width: 4.w),
+        SelectableText(
+          text,
+          style: GoogleFonts.inter(
+            fontSize: 12.sp,
+            fontWeight: FontWeight.w600,
+            color: _DT.textSecondary,
+          ),
+        ),
+      ],
     );
   }
 }
