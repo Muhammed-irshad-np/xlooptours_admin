@@ -631,7 +631,8 @@ class _AddMaintenanceRecordDialogState
     return null;
   }
 
-  /// Maps a [typeId] to the correct named field on [VehicleMaintenance].
+  /// Sets [MaintenanceRecord.closesAlertId] on each service that takes over
+  /// the alert open before this save.
   List<({String typeId, MaintenanceRecord record})> _linkClosedAlerts(
     List<({String typeId, MaintenanceRecord record})> records,
     VehicleEntity latest,
@@ -676,6 +677,7 @@ class _AddMaintenanceRecordDialogState
     ];
   }
 
+  /// Maps a [typeId] to the correct named field on [VehicleMaintenance].
   VehicleMaintenance _applyTypedRecord(
     VehicleMaintenance m,
     String typeId,
