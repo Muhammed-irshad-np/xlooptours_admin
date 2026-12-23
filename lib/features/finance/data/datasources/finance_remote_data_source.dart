@@ -2758,6 +2758,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
     required bool returnToFund,
     String? returnToAccountId,
     String? returnPaymentMethod,
+    SalaryPaymentEntity? fromSalary,
   }) async {
     final snap = await _advances.doc(advanceId).get();
     if (!snap.exists || snap.data() == null) {
@@ -2868,9 +2869,47 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
         'RETURNED ${settleAmountMajor.toStringAsFixed(2)} ${advance.currency} '
             'to $returnAccountName by $actorName',
     ].join('\n');
+    // How it was paid back, so the advance can show it later.
+    final settlements = [
+      ...advance.settlements,
+      if (fromSalary != null)
+        AdvanceSettlement(
+          method: AdvanceSettlementMethod.salary,
+          amount: total,
+          at: now,
+          by: actorName,
+          salaryPaymentId: fromSalary.id,
+          salaryPeriod: fromSalary.period,
+          isTripPayment: fromSalary.isTripSettlement,
+        )
+      else ...[
+        if (settleAmountMajor > 0)
+          AdvanceSettlement(
+            method: AdvanceSettlementMethod.cashReturned,
+            amount: settleAmountMajor,
+            at: now,
+            by: actorName,
+            accountName: returnToFund
+                ? (returnAccountName ?? advance.fundAccountName)
+                : null,
+          ),
+        if (spentTotal > 0)
+          AdvanceSettlement(
+            method: AdvanceSettlementMethod.spent,
+            amount: spentTotal,
+            at: now,
+            by: actorName,
+            expenseRefs: spent
+                .map((e) => e.referenceNumber)
+                .where((r) => r.isNotEmpty)
+                .toList(),
+          ),
+      ],
+    ];
     final updated = CashAdvanceModel.fromEntity(
       advance.copyWith(
         settledAmount: newSettled,
+        settlements: settlements,
         status: fully
             ? CashAdvanceStatus.settled
             : CashAdvanceStatus.partiallySettled,
@@ -4170,6 +4209,7 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
           // The cash never left the fund — it was withheld from this salary —
           // so no deposit is posted back.
           returnToFund: false,
+          fromSalary: payment,
         );
       }
 
@@ -4301,9 +4341,15 @@ class FinanceRemoteDataSourceImpl implements FinanceRemoteDataSource {
             : (newSettled + 1e-9 >= advance.amount
                 ? CashAdvanceStatus.settled
                 : CashAdvanceStatus.partiallySettled);
+        // This salary no longer paid any of it back.
+        final settlements = advance.settlements
+            .where((x) => x.salaryPaymentId != payment.id)
+            .map(CashAdvanceModel.settlementToJson)
+            .toList();
         txn.update(advRef, {
           'settledAmount': newSettled,
           'status': newStatus.name,
+          'settlements': settlements,
           if (newStatus != CashAdvanceStatus.settled)
             'settledAt': FieldValue.delete(),
         });

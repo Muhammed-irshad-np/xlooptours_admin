@@ -381,7 +381,7 @@ class _SalariesPageState extends State<SalariesPage> {
               if (pending > 0) ...[
                 SizedBox(width: 6.w),
                 Tooltip(
-                  message: '$pending pending',
+                  message: '$pending not paid yet',
                   child: Container(
                     padding: EdgeInsets.symmetric(
                       horizontal: 6.w,
