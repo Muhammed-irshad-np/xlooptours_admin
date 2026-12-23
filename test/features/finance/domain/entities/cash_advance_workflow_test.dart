@@ -344,4 +344,103 @@ void main() {
       );
     });
   });
+
+  group('settlement method', () {
+    final at = DateTime(2026, 12, 20, 10);
+
+    test('splits direct and salary settlements, gap is unrecorded', () {
+      final a = CashAdvanceEntity(
+        id: 'a1',
+        fundAccountId: 'acc1',
+        employeeId: 'emp1',
+        employeeName: 'Ali',
+        amount: 500,
+        settledAmount: 450,
+        currency: 'SAR',
+        purpose: 'Fuel',
+        status: CashAdvanceStatus.partiallySettled,
+        issuedBy: 'Cashier',
+        issuedAt: at,
+        createdAt: at,
+        settlements: [
+          AdvanceSettlement(
+            method: AdvanceSettlementMethod.cashReturned,
+            amount: 100,
+            at: at,
+            by: 'Cashier',
+          ),
+          AdvanceSettlement(
+            method: AdvanceSettlementMethod.spent,
+            amount: 50,
+            at: at,
+            by: 'Cashier',
+          ),
+          AdvanceSettlement(
+            method: AdvanceSettlementMethod.salary,
+            amount: 200,
+            at: at,
+            by: 'Finance',
+            salaryPaymentId: '2026-11_emp1',
+            salaryPeriod: '2026-11',
+          ),
+        ],
+      );
+      expect(a.settledDirect, 150);
+      expect(a.settledBySalary, 200);
+      expect(a.unrecordedSettled, 100);
+    });
+
+    test('settlements survive a JSON round trip', () {
+      final a = CashAdvanceModel(
+        id: 'a1',
+        fundAccountId: 'acc1',
+        employeeId: 'emp1',
+        employeeName: 'Ali',
+        amount: 300,
+        settledAmount: 300,
+        currency: 'SAR',
+        purpose: 'Fuel',
+        status: CashAdvanceStatus.settled,
+        issuedBy: 'Cashier',
+        issuedAt: at,
+        createdAt: at,
+        settlements: [
+          AdvanceSettlement(
+            method: AdvanceSettlementMethod.salary,
+            amount: 300,
+            at: at,
+            by: 'Finance',
+            salaryPaymentId: 'trip_2026-11_emp1',
+            salaryPeriod: '2026-11',
+            isTripPayment: true,
+          ),
+        ],
+      );
+      final back = CashAdvanceModel.fromJson(a.toJson());
+      expect(back.settlements, a.settlements);
+      expect(back.settlements.single.isTripPayment, isTrue);
+      expect(back.unrecordedSettled, 0);
+    });
+
+    test('older advances without settlements read as unrecorded', () {
+      final json = CashAdvanceModel(
+        id: 'a1',
+        fundAccountId: 'acc1',
+        employeeId: 'emp1',
+        employeeName: 'Ali',
+        amount: 300,
+        settledAmount: 300,
+        currency: 'SAR',
+        purpose: 'Fuel',
+        status: CashAdvanceStatus.settled,
+        issuedBy: 'Cashier',
+        issuedAt: at,
+        createdAt: at,
+      ).toJson()
+        ..remove('settlements');
+      final back = CashAdvanceModel.fromJson(json);
+      expect(back.settlements, isEmpty);
+      expect(back.unrecordedSettled, 300);
+    });
+  });
 }

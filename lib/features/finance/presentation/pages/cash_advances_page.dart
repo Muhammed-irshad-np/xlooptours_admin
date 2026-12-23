@@ -1312,7 +1312,8 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
           ? 'Balance of ${fmt.format(advance.amount)} ${advance.currency} advance'
           : 'Balance outstanding';
     } else if (isSettled) {
-      statusNote = 'Fully Settled';
+      final via = _settledVia(advance);
+      statusNote = via == null ? 'Fully Settled' : 'Settled · $via';
       statusNoteColor = FinDT.success;
     } else if (isWrittenOff) {
       statusNote = 'Written Off as Loss';
@@ -1564,6 +1565,12 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
           if (advance.hasPendingWriteOff) ...[
             SizedBox(height: 10.h),
             _buildPendingWriteOff(context, advance),
+          ],
+
+          // How the settled part was paid back: directly or from salary.
+          if (advance.settledAmount > 0) ...[
+            SizedBox(height: 10.h),
+            _buildSettlementBreakdown(advance, fmt),
           ],
 
           // Settlement Progress Bar
@@ -1824,6 +1831,134 @@ class _CashAdvancesPageState extends State<CashAdvancesPage> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: children,
     );
+  }
+
+  /// "Direct settlement", "Salary deduction" or "Direct + salary"; null when
+  /// nothing about the method was recorded.
+  static String? _settledVia(CashAdvanceEntity a) {
+    final direct = a.settledDirect > 0;
+    final salary = a.settledBySalary > 0;
+    if (direct && salary) return 'Direct + salary';
+    if (salary) return 'Salary deduction';
+    if (direct) return 'Direct settlement';
+    return null;
+  }
+
+  /// One line per settlement: cash handed back, receipts, or the salary it
+  /// was withheld from.
+  Widget _buildSettlementBreakdown(CashAdvanceEntity a, NumberFormat fmt) {
+    final df = DateFormat('d MMM yyyy');
+    String when(AdvanceSettlement s) =>
+        ' · ${df.format(s.at)}${s.by.isEmpty ? '' : ', by ${s.by}'}';
+    final lines = <(IconData, Color, String, String, double)>[
+      for (final s in a.settlements)
+        switch (s.method) {
+          AdvanceSettlementMethod.cashReturned => (
+              Icons.payments_outlined,
+              FinDT.brand,
+              'Direct settlement',
+              '${s.accountName == null ? 'Cash returned' : 'Cash returned to ${s.accountName}'}${when(s)}',
+              s.amount,
+            ),
+          AdvanceSettlementMethod.spent => (
+              Icons.receipt_long_outlined,
+              FinDT.brand,
+              'Direct settlement',
+              '${s.expenseRefs.isEmpty ? 'Spent, receipts submitted' : 'Spent, receipts ${s.expenseRefs.join(', ')}'}${when(s)}',
+              s.amount,
+            ),
+          AdvanceSettlementMethod.salary => (
+              Icons.badge_outlined,
+              FinDT.success,
+              'Salary deduction',
+              '${s.isTripPayment ? 'Deducted from external staff payment' : 'Deducted from salary'}'
+                  '${_periodLabel(s.salaryPeriod)}${when(s)}',
+              s.amount,
+            ),
+        },
+      if (a.unrecordedSettled > 0)
+        (
+          Icons.history_rounded,
+          FinDT.textMuted,
+          'Earlier settlement',
+          'Method not recorded',
+          a.unrecordedSettled,
+        ),
+    ];
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: FinDT.bgPage,
+        borderRadius: BorderRadius.circular(8.r),
+        border: Border.all(color: FinDT.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'HOW IT WAS SETTLED',
+            style: GoogleFonts.inter(
+              fontSize: 9.sp,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.6,
+              color: FinDT.textMuted,
+            ),
+          ),
+          for (final l in lines) ...[
+            SizedBox(height: 6.h),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(l.$1, size: 14.sp, color: l.$2),
+                SizedBox(width: 8.w),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '${l.$3}  ',
+                          style: GoogleFonts.inter(
+                            fontSize: 11.sp,
+                            fontWeight: FontWeight.w700,
+                            color: l.$2,
+                          ),
+                        ),
+                        TextSpan(
+                          text: l.$4,
+                          style: GoogleFonts.inter(
+                            fontSize: 11.sp,
+                            color: FinDT.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(width: 8.w),
+                Text(
+                  '${fmt.format(l.$5)} ${a.currency}',
+                  style: GoogleFonts.inter(
+                    fontSize: 11.sp,
+                    fontWeight: FontWeight.w700,
+                    color: FinDT.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// " for November 2026" from `2026-11`; empty when unknown.
+  static String _periodLabel(String? period) {
+    final parts = (period ?? '').split('-');
+    final y = parts.isNotEmpty ? int.tryParse(parts[0]) : null;
+    final m = parts.length > 1 ? int.tryParse(parts[1]) : null;
+    if (y == null || m == null || m < 1 || m > 12) return '';
+    return ' for ${DateFormat('MMMM y').format(DateTime(y, m))}';
   }
 
   /// A write-off someone asked for, waiting on an Admin.

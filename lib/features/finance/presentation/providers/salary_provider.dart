@@ -73,37 +73,38 @@ class SalaryProvider with ChangeNotifier {
       .where((p) => p.status == SalaryPaymentStatus.paid)
       .toList();
 
-  /// Staff payroll rows of the selected [period] still pending: everyone on
-  /// the payroll with no salary row yet or one still pending, plus pending
-  /// rows of people since taken off the payroll. Matches the Payroll
-  /// "Pending" filter.
-  int get payrollPendingCount => _payrollPendingIn(_payments);
-
-  /// External staff trip settlements of the selected [period] still pending.
-  int get tripPendingCount => _tripPendingIn(_payments);
-
-  int _payrollPendingIn(List<SalaryPaymentEntity> rows) {
+  /// Staff payroll rows of the selected [period] not paid yet: everyone on
+  /// the payroll with no salary row yet or one still pending or finalized,
+  /// plus unpaid rows of people since taken off the payroll. Shown on the
+  /// Staff Payroll tab.
+  int get payrollPendingCount {
     final onPayroll = <String>{};
     var count = 0;
     for (final s in activeStructures) {
       onPayroll.add(s.employeeId);
-      final p = _salaryRowIn(rows, s.employeeId);
-      if (p == null || p.status == SalaryPaymentStatus.pending) count++;
+      final p = _salaryRowIn(_payments, s.employeeId);
+      if (p == null || _isUnpaid(p)) count++;
     }
-    for (final p in rows) {
+    for (final p in _payments) {
       if (!p.isTripSettlement &&
           !onPayroll.contains(p.employeeId) &&
-          p.status == SalaryPaymentStatus.pending) {
+          _isUnpaid(p)) {
         count++;
       }
     }
     return count;
   }
 
-  int _tripPendingIn(List<SalaryPaymentEntity> rows) => rows
-      .where((p) =>
-          p.isTripSettlement && p.status == SalaryPaymentStatus.pending)
-      .length;
+  /// External staff trip settlements of the selected [period] not paid yet.
+  /// Shown on the External Staff tab.
+  int get tripPendingCount =>
+      _payments.where((p) => p.isTripSettlement && _isUnpaid(p)).length;
+
+  /// Waiting to be finalized or, once finalized, to be paid. Paid and
+  /// voided rows are done.
+  static bool _isUnpaid(SalaryPaymentEntity p) =>
+      p.status == SalaryPaymentStatus.pending ||
+      p.status == SalaryPaymentStatus.finalized;
 
   static SalaryPaymentEntity? _salaryRowIn(
       List<SalaryPaymentEntity> rows, String employeeId) {
@@ -111,57 +112,6 @@ class SalaryProvider with ChangeNotifier {
       if (!p.isTripSettlement && p.employeeId == employeeId) return p;
     }
     return null;
-  }
-
-  // ─── Salaries tab badge ─────────────────────────────────────
-
-  /// Day of the month from which this month's salaries and trip settlements
-  /// count as due on the Finance Salaries tab badge.
-  static const salaryDueDay = 25;
-
-  /// Rows of last month and this month, the two months the badge watches,
-  /// when they are not the selected [period]. Kept apart from [_payments] so
-  /// the badge does not follow the month the user is browsing.
-  Map<String, List<SalaryPaymentEntity>> _dueRows = {};
-
-  static List<String> _duePeriods(DateTime now) => [
-        SalaryPaymentEntity.periodOf(DateTime(now.year, now.month - 1)),
-        SalaryPaymentEntity.periodOf(now),
-      ];
-
-  List<SalaryPaymentEntity> _rowsOf(String period) =>
-      period == _period ? _payments : (_dueRows[period] ?? const []);
-
-  /// The Finance Salaries tab badge: salaries and trip settlements still
-  /// pending from last month, always, plus this month's from the
-  /// [salaryDueDay] on. Before that day this month's are not due yet, so
-  /// they are not counted.
-  int get duePendingCount {
-    final now = DateTime.now();
-    final periods = _duePeriods(now);
-    var count = 0;
-    for (final period in periods) {
-      if (period == periods.last && now.day < salaryDueDay) continue;
-      final rows = _rowsOf(period);
-      count += _payrollPendingIn(rows) + _tripPendingIn(rows);
-    }
-    return count;
-  }
-
-  /// Loads the badge months other than [selected]. A failure only leaves the
-  /// badge short; it never fails the Salaries page.
-  Future<Map<String, List<SalaryPaymentEntity>>> _loadDueRows(
-      String selected) async {
-    final periods =
-        _duePeriods(DateTime.now()).where((p) => p != selected).toList();
-    try {
-      final rows = await Future.wait(
-          periods.map((p) => getSalaryPaymentsUseCase(period: p)));
-      return {for (var i = 0; i < periods.length; i++) periods[i]: rows[i]};
-    } catch (e) {
-      debugPrint('Error loading due salaries: $e');
-      return _dueRows;
-    }
   }
 
   /// Net salary total still to be paid this month.
@@ -215,13 +165,11 @@ class SalaryProvider with ChangeNotifier {
         final results = await Future.wait([
           getSalaryStructuresUseCase(),
           getSalaryPaymentsUseCase(period: period),
-          _loadDueRows(period),
         ]);
         // The user may have moved to another month while this loaded.
         if (_period != period) return;
         _structures = results[0] as List<SalaryStructureEntity>;
         _payments = results[1] as List<SalaryPaymentEntity>;
-        _dueRows = results[2] as Map<String, List<SalaryPaymentEntity>>;
         notifyListeners();
       });
 
@@ -234,11 +182,9 @@ class SalaryProvider with ChangeNotifier {
       final results = await Future.wait([
         getSalaryStructuresUseCase(),
         getSalaryPaymentsUseCase(period: _period),
-        _loadDueRows(_period),
       ]);
       _structures = results[0] as List<SalaryStructureEntity>;
       _payments = results[1] as List<SalaryPaymentEntity>;
-      _dueRows = results[2] as Map<String, List<SalaryPaymentEntity>>;
     } catch (e) {
       _error = e.toString();
       debugPrint('Error loading salaries: $e');

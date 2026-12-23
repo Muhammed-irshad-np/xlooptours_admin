@@ -39,6 +39,7 @@ class CashAdvanceModel extends CashAdvanceEntity {
     super.writeOffRequestedByUserId,
     super.writeOffRequestedAt,
     super.writeOffReason,
+    super.settlements,
   });
 
   Map<String, dynamic> toJson() => {
@@ -79,7 +80,49 @@ class CashAdvanceModel extends CashAdvanceEntity {
         'writeOffRequestedByUserId': writeOffRequestedByUserId,
         'writeOffRequestedAt': writeOffRequestedAt?.toIso8601String(),
         'writeOffReason': writeOffReason,
+        'settlements': settlements.map(settlementToJson).toList(),
       };
+
+  static Map<String, dynamic> settlementToJson(AdvanceSettlement s) => {
+        'method': s.method.name,
+        'amount': s.amount,
+        'at': s.at.toIso8601String(),
+        'by': s.by,
+        if (s.accountName != null) 'accountName': s.accountName,
+        if (s.expenseRefs.isNotEmpty) 'expenseRefs': s.expenseRefs,
+        if (s.salaryPaymentId != null) 'salaryPaymentId': s.salaryPaymentId,
+        if (s.salaryPeriod != null) 'salaryPeriod': s.salaryPeriod,
+        if (s.isTripPayment) 'isTripPayment': true,
+      };
+
+  static List<AdvanceSettlement> _settlementsFromJson(Object? v) {
+    if (v is! List) return const [];
+    final out = <AdvanceSettlement>[];
+    for (final raw in v) {
+      if (raw is! Map) continue;
+      final m = Map<String, dynamic>.from(raw);
+      final method = AdvanceSettlementMethod.values
+          .where((e) => e.name == m['method'])
+          .firstOrNull;
+      final amount = (m['amount'] as num?)?.toDouble() ?? 0;
+      if (method == null || amount <= 0) continue;
+      out.add(AdvanceSettlement(
+        method: method,
+        amount: amount,
+        at: _date(m['at']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+        by: m['by'] as String? ?? '',
+        accountName: m['accountName'] as String?,
+        expenseRefs: (m['expenseRefs'] as List?)
+                ?.whereType<String>()
+                .toList() ??
+            const [],
+        salaryPaymentId: m['salaryPaymentId'] as String?,
+        salaryPeriod: m['salaryPeriod'] as String?,
+        isTripPayment: m['isTripPayment'] == true,
+      ));
+    }
+    return out;
+  }
 
   static DateTime? _date(Object? v) =>
       v is String && v.isNotEmpty ? DateTime.tryParse(v) : null;
@@ -134,6 +177,7 @@ class CashAdvanceModel extends CashAdvanceEntity {
       writeOffRequestedByUserId: json['writeOffRequestedByUserId'] as String?,
       writeOffRequestedAt: _date(json['writeOffRequestedAt']),
       writeOffReason: json['writeOffReason'] as String?,
+      settlements: _settlementsFromJson(json['settlements']),
     );
   }
 
@@ -175,5 +219,6 @@ class CashAdvanceModel extends CashAdvanceEntity {
         writeOffRequestedByUserId: e.writeOffRequestedByUserId,
         writeOffRequestedAt: e.writeOffRequestedAt,
         writeOffReason: e.writeOffReason,
+        settlements: e.settlements,
       );
 }
