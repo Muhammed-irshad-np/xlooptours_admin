@@ -24,6 +24,8 @@ import '../../features/xloop_vault/presentation/providers/vault_provider.dart';
 import '../../features/xloop_vault/domain/entities/vault_data.dart';
 import '../../features/vehicle/presentation/widgets/maintenance_extension_dialog.dart';
 import '../../features/vehicle/domain/usecases/get_vehicle_maintenance_alerts_usecase.dart';
+import '../../features/vehicle/domain/entities/maintenance_alert_id.dart';
+import '../../features/vehicle/presentation/widgets/maintenance_driver_lookup.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
@@ -1390,6 +1392,28 @@ class UpdateDialogHelper {
                                     ? email.split('@').first
                                     : (email ?? 'System'));
 
+                          // The alert this service closes, and the driver who
+                          // had the car on the service date.
+                          final openAlerts =
+                              sl<GetVehicleMaintenanceAlertsUseCase>()(
+                                vehicles: [vehicle],
+                                maintenanceTypes:
+                                    vehicleProvider.maintenanceTypes,
+                                includeAll: true,
+                              ).where(
+                                (a) =>
+                                    a.category.toLowerCase() ==
+                                    category.toLowerCase(),
+                              );
+                          final closesAlertId = openAlerts.isEmpty
+                              ? null
+                              : openAlerts.first.alertId;
+                          final driver = await lookupDriverAt(
+                            context,
+                            vehicle,
+                            selectedDate!,
+                          );
+
                           final newRecord = MaintenanceRecord(
                             date: selectedDate!,
                             mileage: newMileage,
@@ -1397,6 +1421,10 @@ class UpdateDialogHelper {
                             serviceProvider: selectedShopName ?? '',
                             notes: notesController.text,
                             serviceType: category,
+                            driverId: driver.id,
+                            driverName: driver.name,
+                            alertId: MaintenanceAlertId.generate(),
+                            closesAlertId: closesAlertId,
                             isFollowUpRequired: isFollowUpRequired,
                             followUpReason: isFollowUpRequired
                                 ? followUpReasonController.text.trim()

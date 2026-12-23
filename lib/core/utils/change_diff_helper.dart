@@ -230,10 +230,21 @@ class ChangeDiffHelper {
       if (r.mileage > 0) {
         sb.write(', Service Odometer: ${_formatNumber(r.mileage)} km');
       }
+      sb.write(maintenanceTrackingSuffix(r));
       parts.add(sb.toString());
     }
     return 'Maintenance added for ${vehicle.make} ${vehicle.model} '
         '(${vehicle.plateNumber}): ${parts.join("; ")}.';
+  }
+
+  /// ", Driver: …, Alert ID: …, Closes alert: …" for activity-log messages,
+  /// so a log entry can be traced back to its alert and driver.
+  static String maintenanceTrackingSuffix(MaintenanceRecord r) {
+    final sb = StringBuffer();
+    sb.write(', Driver: ${r.driverName ?? 'No driver assigned'}');
+    if (r.alertId != null) sb.write(', Alert ID: ${r.alertId}');
+    if (r.closesAlertId != null) sb.write(', Closes alert: ${r.closesAlertId}');
+    return sb.toString();
   }
 
   /// Produces a detailed description for a maintenance record updated via
@@ -255,6 +266,7 @@ class ChangeDiffHelper {
     if (newRecord.mileage > 0) {
       sb.write(', Service Odometer: ${_formatNumber(newRecord.mileage)} km');
     }
+    sb.write(maintenanceTrackingSuffix(newRecord));
     sb.write('.');
     return sb.toString();
   }

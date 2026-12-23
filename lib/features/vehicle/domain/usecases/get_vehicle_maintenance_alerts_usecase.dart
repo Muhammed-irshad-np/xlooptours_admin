@@ -1,6 +1,7 @@
 import '../entities/vehicle_entity.dart';
 import '../entities/maintenance_type_entity.dart';
 import '../entities/vehicle_documents.dart';
+import '../entities/maintenance_alert_id.dart';
 
 class VehicleMaintenanceAlert {
   final VehicleEntity vehicle;
@@ -23,6 +24,13 @@ class VehicleMaintenanceAlert {
   // Shop / Provider field
   final String? shopName;
 
+  /// Unique ID of this alert (see [MaintenanceAlertId]). Shared by the
+  /// service record that opened it and every extension against it.
+  final String? alertId;
+
+  /// Driver who had the vehicle when the opening service was done.
+  final String? serviceDriverName;
+
   VehicleMaintenanceAlert({
     required this.vehicle,
     required this.category,
@@ -39,6 +47,8 @@ class VehicleMaintenanceAlert {
     this.daysOverdue,
     this.daysRemaining,
     this.shopName,
+    this.alertId,
+    this.serviceDriverName,
   });
 
   bool get isDateTrigger => triggerType == 'date';
@@ -104,11 +114,15 @@ class GetVehicleMaintenanceAlertsUseCase {
           if (vehicle.maintenanceHistory != null) {
             for (final record in vehicle.maintenanceHistory!) {
               if (record.serviceType != null) {
-                final normRecordType = _normalizeServiceType(record.serviceType!);
                 final normCat = _normalizeServiceType(type.name);
 
+                // Normalized after the prefix is dropped, so an Engine Oil
+                // extension matches the 'engine oil & filter' key too.
                 if (record.serviceType!.startsWith('Extension:') &&
-                    normRecordType.replaceFirst('extension: ', '') == normCat) {
+                    _normalizeServiceType(
+                          record.serviceType!.substring('Extension:'.length),
+                        ) ==
+                        normCat) {
                   if (record.date.isAfter(lastService.originalRecord?.date ?? DateTime(2000)) ||
                       (record.date.isAtSameMomentAs(lastService.originalRecord?.date ?? DateTime(2000)))) {
                     extensionHistory.add(record);
@@ -162,6 +176,8 @@ class GetVehicleMaintenanceAlertsUseCase {
                 daysOverdue: diffDays > 0 ? diffDays : 0,
                 daysRemaining: diffDays < 0 ? -diffDays : 0,
                 shopName: lastService.originalRecord?.serviceProvider,
+                alertId: _alertIdOf(vehicle, lastService),
+                serviceDriverName: lastService.originalRecord?.driverName,
               ),
             );
           }
@@ -187,11 +203,15 @@ class GetVehicleMaintenanceAlertsUseCase {
           if (vehicle.maintenanceHistory != null) {
             for (final record in vehicle.maintenanceHistory!) {
               if (record.serviceType != null) {
-                final normRecordType = _normalizeServiceType(record.serviceType!);
                 final normCat = _normalizeServiceType(type.name);
 
+                // Normalized after the prefix is dropped, so an Engine Oil
+                // extension matches the 'engine oil & filter' key too.
                 if (record.serviceType!.startsWith('Extension:') &&
-                    normRecordType.replaceFirst('extension: ', '') == normCat) {
+                    _normalizeServiceType(
+                          record.serviceType!.substring('Extension:'.length),
+                        ) ==
+                        normCat) {
                   if (record.date.isAfter(lastService.originalRecord?.date ?? DateTime(2000)) ||
                       (record.date.isAtSameMomentAs(lastService.originalRecord?.date ?? DateTime(2000))) ||
                       record.mileage >= lastService.mileage) {
@@ -225,6 +245,8 @@ class GetVehicleMaintenanceAlertsUseCase {
                 triggerType: 'odometer',
                 lastServiceDate: lastService.originalRecord?.date,
                 shopName: lastService.originalRecord?.serviceProvider,
+                alertId: _alertIdOf(vehicle, lastService),
+                serviceDriverName: lastService.originalRecord?.driverName,
               ),
             );
           }
@@ -233,6 +255,12 @@ class GetVehicleMaintenanceAlertsUseCase {
     }
 
     return alerts;
+  }
+
+  String? _alertIdOf(VehicleEntity vehicle, _HistoryEntry entry) {
+    final record = entry.originalRecord;
+    if (record == null) return null;
+    return MaintenanceAlertId.of(vehicle.id, record);
   }
 
   String _normalizeServiceType(String type) {

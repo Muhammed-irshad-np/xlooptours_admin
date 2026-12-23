@@ -15,6 +15,9 @@ import '../features/vehicle/presentation/providers/vehicle_provider.dart';
 import '../features/vehicle/presentation/providers/odometer_provider.dart';
 import '../features/vehicle/domain/entities/odometer_reading_entity.dart';
 import '../features/vehicle/domain/entities/odometer_policy.dart';
+import '../features/vehicle/domain/entities/maintenance_alert_id.dart';
+import '../features/vehicle/domain/usecases/get_vehicle_maintenance_alerts_usecase.dart';
+import '../features/vehicle/presentation/widgets/maintenance_driver_lookup.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
 import '../core/utils/activity_logger.dart';
 import '../core/utils/change_diff_helper.dart';
@@ -445,7 +448,7 @@ class _AddMaintenanceRecordDialogState
       final provider = context.read<VehicleProvider>();
       final odometerProvider = context.read<OdometerProvider>();
 
-      final List<({String typeId, MaintenanceRecord record})> recordsToAdd = [];
+      var recordsToAdd = <({String typeId, MaintenanceRecord record})>[];
       final List<ExpenseEntity> expensesToAdd = [];
 
       for (int entryIndex = 0; entryIndex < _entries.length; entryIndex++) {
@@ -474,6 +477,7 @@ class _AddMaintenanceRecordDialogState
         final primaryUrl = uploadedUrls.isNotEmpty ? uploadedUrls.first : null;
 
         bool isDateTrigger = false;
+        bool raisesAlerts = false;
         int? typeNotificationDays;
         if (entry.maintenanceTypeId != null &&
             entry.maintenanceTypeId != _kCarWashId &&
@@ -483,9 +487,14 @@ class _AddMaintenanceRecordDialogState
               (t) => t.id == entry.maintenanceTypeId,
             );
             isDateTrigger = matchType.isDateTrigger;
+            raisesAlerts = !matchType.isNoAlert;
             typeNotificationDays = matchType.notificationDays;
           } catch (_) {}
         }
+
+        // Who had the car on the service date, not who has it now.
+        if (!mounted) return;
+        final driver = await lookupDriverAt(context, widget.vehicle, entry.date);
 
         final int currentOdo = isDateTrigger
             ? (widget.vehicle.currentOdometer ?? 0)
@@ -528,6 +537,10 @@ class _AddMaintenanceRecordDialogState
             followUpTimesCount: null,
             followUpCompletions: entry.isFollowUpRequired ? const [] : null,
             performedBy: username,
+            driverId: driver.id,
+            driverName: driver.name,
+            // Only types that raise alerts open one; Car Wash / Other don't.
+            alertId: raisesAlerts ? MaintenanceAlertId.generate() : null,
           ),
         ));
 
@@ -555,12 +568,25 @@ class _AddMaintenanceRecordDialogState
       // What was stored just before this save, for the rollback below.
       VehicleEntity? before;
 
+      final alertsUseCase = GetVehicleMaintenanceAlertsUseCase();
+
       // Added to the stored copy, not widget.vehicle: a page loaded earlier
       // would otherwise write back its old list and lose records added since.
+      final draftRecords = recordsToAdd;
       final updatedVehicle = await provider.modifyVehicle(widget.vehicle.id, (
         latest,
       ) {
         before = latest;
+        // Link each service to the alert it replaces, judged against the
+        // stored copy: the alert open before the save that this record takes
+        // over. A late bill older than the last service takes nothing over.
+        recordsToAdd = _linkClosedAlerts(
+          draftRecords,
+          latest,
+          provider,
+          alertsUseCase,
+        );
+
         // Append to flat history list
         final List<MaintenanceRecord> updatedHistory = List.from(
           latest.maintenanceHistory ?? [],
@@ -716,6 +742,52 @@ class _AddMaintenanceRecordDialogState
     if (text.isEmpty) return 'Required (enter 0 if no cost)';
     if (double.tryParse(text) == null) return 'Invalid';
     return null;
+  }
+
+  /// Sets [MaintenanceRecord.closesAlertId] on each service that takes over
+  /// the alert open before this save.
+  List<({String typeId, MaintenanceRecord record})> _linkClosedAlerts(
+    List<({String typeId, MaintenanceRecord record})> records,
+    VehicleEntity latest,
+    VehicleProvider provider,
+    GetVehicleMaintenanceAlertsUseCase alertsUseCase,
+  ) {
+    if (records.every((e) => e.record.alertId == null)) return records;
+
+    String? alertIdFor(VehicleEntity v, String? category) {
+      if (category == null) return null;
+      final c = category.toLowerCase().trim();
+      final matches = alertsUseCase(
+        vehicles: [v],
+        maintenanceTypes: provider.maintenanceTypes,
+        includeAll: true,
+      ).where((a) => a.category.toLowerCase().trim() == c);
+      return matches.isEmpty ? null : matches.first.alertId;
+    }
+
+    final after = latest.copyWith(
+      maintenanceHistory: [
+        ...?latest.maintenanceHistory,
+        ...records.map((e) => e.record),
+      ],
+    );
+
+    return [
+      for (final e in records)
+        if (e.record.alertId == null)
+          e
+        else
+          () {
+            final before = alertIdFor(latest, e.record.serviceType);
+            final takesOver =
+                alertIdFor(after, e.record.serviceType) == e.record.alertId;
+            if (before == null || !takesOver) return e;
+            return (
+              typeId: e.typeId,
+              record: e.record.copyWith(closesAlertId: before),
+            );
+          }(),
+    ];
   }
 
   /// Maps a [typeId] to the correct named field on [VehicleMaintenance].

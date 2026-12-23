@@ -79,6 +79,11 @@ class FollowUpCompletion extends Equatable {
   final List<String>? attachmentUrls;
   final String? performedBy;
 
+  /// Driver assigned to the vehicle on [date] (tafweed), captured when the
+  /// completion is logged so later driver swaps don't rewrite history.
+  final String? driverId;
+  final String? driverName;
+
   const FollowUpCompletion({
     required this.date,
     required this.mileage,
@@ -87,6 +92,8 @@ class FollowUpCompletion extends Equatable {
     this.attachmentUrl,
     this.attachmentUrls,
     this.performedBy,
+    this.driverId,
+    this.driverName,
   });
 
   FollowUpCompletion copyWith({
@@ -97,6 +104,8 @@ class FollowUpCompletion extends Equatable {
     String? attachmentUrl,
     List<String>? attachmentUrls,
     String? performedBy,
+    String? driverId,
+    String? driverName,
   }) {
     return FollowUpCompletion(
       date: date ?? this.date,
@@ -106,6 +115,8 @@ class FollowUpCompletion extends Equatable {
       attachmentUrl: attachmentUrl ?? this.attachmentUrl,
       attachmentUrls: attachmentUrls ?? this.attachmentUrls,
       performedBy: performedBy ?? this.performedBy,
+      driverId: driverId ?? this.driverId,
+      driverName: driverName ?? this.driverName,
     );
   }
 
@@ -118,6 +129,8 @@ class FollowUpCompletion extends Equatable {
         attachmentUrl,
         attachmentUrls,
         performedBy,
+        driverId,
+        driverName,
       ];
 }
 
@@ -155,6 +168,20 @@ class MaintenanceRecord extends Equatable {
   // Track who did it (login email username)
   final String? performedBy;
 
+  /// Driver assigned to the vehicle on [date] (tafweed), captured when the
+  /// record is saved so later driver swaps don't rewrite history.
+  final String? driverId;
+  final String? driverName;
+
+  /// Unique ID (e.g. MA-7K3F9Q) of the maintenance alert this record opens
+  /// (a service) or belongs to (an extension). Older records have none
+  /// stored; use [MaintenanceAlertId.of] to read one.
+  final String? alertId;
+
+  /// The alert a service record closed: the previous alert of the same type
+  /// on this vehicle, which this service replaced.
+  final String? closesAlertId;
+
   const MaintenanceRecord({
     required this.date,
     required this.mileage,
@@ -182,6 +209,10 @@ class MaintenanceRecord extends Equatable {
     this.followUpTimesCount,
     this.followUpCompletions,
     this.performedBy,
+    this.driverId,
+    this.driverName,
+    this.alertId,
+    this.closesAlertId,
   });
 
   MaintenanceRecord copyWith({
@@ -211,6 +242,10 @@ class MaintenanceRecord extends Equatable {
     int? followUpTimesCount,
     List<FollowUpCompletion>? followUpCompletions,
     String? performedBy,
+    String? driverId,
+    String? driverName,
+    String? alertId,
+    String? closesAlertId,
     bool clearExtension = false,
   }) {
     return MaintenanceRecord(
@@ -240,6 +275,10 @@ class MaintenanceRecord extends Equatable {
       followUpTimesCount: followUpTimesCount ?? this.followUpTimesCount,
       followUpCompletions: followUpCompletions ?? this.followUpCompletions,
       performedBy: performedBy ?? this.performedBy,
+      driverId: driverId ?? this.driverId,
+      driverName: driverName ?? this.driverName,
+      alertId: alertId ?? this.alertId,
+      closesAlertId: closesAlertId ?? this.closesAlertId,
     );
   }
 
@@ -271,6 +310,10 @@ class MaintenanceRecord extends Equatable {
     followUpTimesCount,
     followUpCompletions,
     performedBy,
+    driverId,
+    driverName,
+    alertId,
+    closesAlertId,
   ];
 }
 

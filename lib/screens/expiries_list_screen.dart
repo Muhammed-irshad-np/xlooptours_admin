@@ -1,3 +1,4 @@
+import 'package:xloop_invoice/features/vehicle/presentation/widgets/maintenance_driver_lookup.dart';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -444,6 +445,22 @@ class _ExpiryCardState extends State<_ExpiryCard> {
     return notes;
   }
 
+  String _driverAt(
+    VehicleMaintenanceAlert mAlert,
+    String? stored,
+    DateTime? date,
+  ) {
+    final name = date == null
+        ? stored
+        : driverNameForEntry(
+            context,
+            mAlert.vehicle,
+            stored: stored,
+            date: date,
+          );
+    return name ?? 'No driver assigned';
+  }
+
   Widget _buildTimeline(VehicleMaintenanceAlert mAlert) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -452,7 +469,9 @@ class _ExpiryCardState extends State<_ExpiryCard> {
         Divider(color: _DT.border, height: 1),
         SizedBox(height: 16.h),
         Text(
-          'Extension History',
+          mAlert.alertId != null
+              ? 'Extension History • Alert ID: ${mAlert.alertId}'
+              : 'Extension History',
           style: GoogleFonts.inter(
             fontWeight: FontWeight.w600, 
             fontSize: 13.sp, 
@@ -463,11 +482,12 @@ class _ExpiryCardState extends State<_ExpiryCard> {
         // Step 0: Original Due
         _buildTimelineStep(
           title: 'Originally Due',
-          subtitle: mAlert.isDateTrigger
+          subtitle: (mAlert.isDateTrigger
               ? (mAlert.lastServiceDate != null
                   ? DateFormat('MMM dd, yyyy').format(mAlert.lastServiceDate!)
                   : 'Scheduled Date')
-              : '${mAlert.originalDueMileage} km',
+              : '${mAlert.originalDueMileage} km') +
+              '\nDriver at service: ${_driverAt(mAlert, mAlert.serviceDriverName, mAlert.lastServiceDate)}',
           icon: Icons.flag_outlined,
           color: _DT.textSecondary,
           isLast: mAlert.extensionHistory.isEmpty,
@@ -486,7 +506,7 @@ class _ExpiryCardState extends State<_ExpiryCard> {
 
           return _buildTimelineStep(
             title: titleText,
-            subtitle: '${DateFormat('MMM dd, yyyy').format(ext.date)} • By ${ext.performedBy ?? "Unknown"}\nReason: ${_cleanReason(ext.notes)}',
+            subtitle: '${DateFormat('MMM dd, yyyy').format(ext.date)} • By ${ext.performedBy ?? "Unknown"} • Driver: ${_driverAt(mAlert, ext.driverName, ext.date)}\nReason: ${_cleanReason(ext.notes)}',
             icon: Icons.history,
             color: _DT.brand,
             isLast: isLast,

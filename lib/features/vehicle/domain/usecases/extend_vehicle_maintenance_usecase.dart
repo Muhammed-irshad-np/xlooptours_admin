@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 import '../entities/vehicle_entity.dart';
 import '../entities/vehicle_documents.dart';
+import '../entities/maintenance_alert_id.dart';
 import '../repositories/vehicle_repository.dart';
 
 class ExtendVehicleMaintenanceUseCase {
@@ -16,6 +17,8 @@ class ExtendVehicleMaintenanceUseCase {
     required String reason,
     String? performedBy,
     int? baseOdometer,
+    String? driverId,
+    String? driverName,
   }) async {
     // Applied to the stored copy, not [vehicle]: a page loaded earlier would
     // otherwise write back its old list and lose records added since.
@@ -29,6 +32,8 @@ class ExtendVehicleMaintenanceUseCase {
         reason: reason,
         performedBy: performedBy,
         baseOdometer: baseOdometer,
+        driverId: driverId,
+        driverName: driverName,
       ),
     );
   }
@@ -41,6 +46,8 @@ class ExtendVehicleMaintenanceUseCase {
     required String reason,
     String? performedBy,
     int? baseOdometer,
+    String? driverId,
+    String? driverName,
   }) {
     final currentOdometer = vehicle.currentOdometer ?? 0;
     final List<MaintenanceRecord> updatedHistory = List.from(
@@ -83,6 +90,9 @@ class ExtendVehicleMaintenanceUseCase {
         nextServiceMileage: isDateExt ? latestRecord.nextServiceMileage : newAlertThreshold,
         nextServiceDate: isDateExt ? extensionDate : latestRecord.nextServiceDate,
         performedBy: performedBy,
+        // Stored now so an older record's derived ID can't drift if the
+        // record is edited later.
+        alertId: MaintenanceAlertId.of(vehicle.id, latestRecord),
       );
       updatedHistory[latestIndex] = updatedRecord;
     } else {
@@ -98,6 +108,9 @@ class ExtendVehicleMaintenanceUseCase {
         nextServiceMileage: isDateExt ? null : newAlertThreshold,
         nextServiceDate: isDateExt ? extensionDate : null,
         performedBy: performedBy,
+        alertId: MaintenanceAlertId.generate(),
+        driverId: driverId,
+        driverName: driverName,
       );
       updatedHistory.add(updatedRecord);
     }
@@ -120,6 +133,9 @@ class ExtendVehicleMaintenanceUseCase {
       nextServiceDate: isDateExt ? extensionDate : null,
       cost: 0.0,
       performedBy: performedBy,
+      alertId: updatedRecord.alertId,
+      driverId: driverId,
+      driverName: driverName,
     );
     updatedHistory.add(auditRecord);
 
