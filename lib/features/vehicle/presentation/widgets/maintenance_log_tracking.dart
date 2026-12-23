@@ -113,9 +113,12 @@ class MaintenanceLogTracking {
               !MaintenanceAlertId.isExtension(r) &&
               r.serviceType != null &&
               MaintenanceAlertId.typeKey(r.serviceType!) == key &&
-              (service.km == null || r.mileage == service.km) &&
-              // Logged when saved, so the service can't be dated after it.
-              !r.date.isAfter(timestamp),
+              // Type and km pick out the record; the service date is typed
+              // by hand and can even be after the log. Without km, only
+              // services dated up to the log are candidates.
+              (service.km != null
+                  ? r.mileage == service.km
+                  : !r.date.isAfter(timestamp)),
         );
         // Only an unambiguous match: a wrong ID is worse than none.
         if (candidates.length == 1) matched.add(candidates.single);

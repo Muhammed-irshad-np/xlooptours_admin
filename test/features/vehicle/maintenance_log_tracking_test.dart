@@ -72,6 +72,17 @@ void main() {
     expect(t.alertIds, [MaintenanceAlertId.of('mustang', service)]);
   });
 
+  test('a service dated after its log entry is still found by type and km', () {
+    final t = resolve(
+      'Maintenance Updated',
+      'test car maintenance completed for 1234 AZA — Cost: SAR 677.00, '
+          'Service Odometer: 20,650 km.',
+      // Logged a week before the service date typed in.
+      DateTime(2026, 12, 3, 19, 5),
+    )!;
+    expect(t.alertIds, [MaintenanceAlertId.of('mustang', service)]);
+  });
+
   test('an older "Alert Extended" entry finds the extension saved with it', () {
     final t = resolve(
       'Alert Extended',
