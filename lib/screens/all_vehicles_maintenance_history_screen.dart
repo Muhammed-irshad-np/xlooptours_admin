@@ -12,6 +12,9 @@ import 'package:xloop_invoice/screens/document_viewer_screen.dart';
 import 'package:xloop_invoice/widgets/complete_follow_up_dialog.dart';
 import 'package:xloop_invoice/core/utils/activity_logger.dart';
 import 'package:xloop_invoice/core/widgets/app_dropdown.dart';
+import 'package:xloop_invoice/features/employee/presentation/providers/employee_provider.dart';
+import 'package:xloop_invoice/features/vehicle/domain/entities/maintenance_alert_id.dart';
+import 'package:xloop_invoice/features/vehicle/presentation/widgets/maintenance_driver_lookup.dart';
 
 class _VehicleMaintenanceItem {
   final VehicleEntity vehicle;
@@ -45,6 +48,18 @@ class _AllVehiclesMaintenanceHistoryScreenState
   int _currentPage = 1;
   int _itemsPerPage = 10;
   final List<int> _allowedPageSizes = [10, 20, 50];
+
+  @override
+  void initState() {
+    super.initState();
+    // Records saved before drivers were stored name theirs from tafweed
+    // history, which needs the employee list.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final employees = context.read<EmployeeProvider>();
+      if (employees.employees.isEmpty) employees.fetchAllEmployees();
+    });
+  }
 
   @override
   void dispose() {
@@ -99,35 +114,9 @@ class _AllVehiclesMaintenanceHistoryScreenState
     String overrideType,
   ) {
     if (record != null) {
+      // copyWith keeps every field (driver, alert ID, attachments…).
       history.add(
-        MaintenanceRecord(
-          date: record.date,
-          mileage: record.mileage,
-          attachmentUrl: record.attachmentUrl,
-          attachmentUrls: record.attachmentUrls,
-          notificationDays: record.notificationDays,
-          cost: record.cost,
-          partsCost: record.partsCost,
-          laborCost: record.laborCost,
-          serviceProvider: record.serviceProvider,
-          workOrderNumber: record.workOrderNumber,
-          serviceType: record.serviceType ?? overrideType,
-          partsReplaced: record.partsReplaced,
-          notes: record.notes,
-          nextServiceMileage: record.nextServiceMileage,
-          nextServiceDate: record.nextServiceDate,
-          isFollowUpRequired: record.isFollowUpRequired,
-          followUpReason: record.followUpReason,
-          isFollowUpCompleted: record.isFollowUpCompleted,
-          extendedMileage: record.extendedMileage,
-          extendedDate: record.extendedDate,
-          extensionReason: record.extensionReason,
-          isExtended: record.isExtended,
-          followUpIntervalKm: record.followUpIntervalKm,
-          followUpTimesCount: record.followUpTimesCount,
-          followUpCompletions: record.followUpCompletions,
-          performedBy: record.performedBy,
-        ),
+        record.copyWith(serviceType: record.serviceType ?? overrideType),
       );
     }
   }
@@ -136,6 +125,8 @@ class _AllVehiclesMaintenanceHistoryScreenState
   Widget build(BuildContext context) {
     final isAdmin = context.watch<AuthProvider>().user?.isAdmin ?? false;
     final isSuperAdmin = context.watch<AuthProvider>().user?.isSuperAdmin ?? false;
+    // Rebuild once employees load, so older records' drivers appear.
+    context.watch<EmployeeProvider>();
 
     return Consumer<VehicleProvider>(
       builder: (context, vehicleProvider, _) {
@@ -219,7 +210,27 @@ class _AllVehiclesMaintenanceHistoryScreenState
             final notesMatch = (r.notes ?? '').toLowerCase().contains(query);
             final performedByMatch =
                 (r.performedBy ?? '').toLowerCase().contains(query);
-            if (!vehicleMatch &&
+            // Alert IDs and drivers are searchable, to trace an alert.
+            final trackingMatch = [
+              MaintenanceAlertId.forRecord(
+                v,
+                r,
+                vehicleProvider.maintenanceTypes,
+              ),
+              MaintenanceAlertId.closedBy(
+                v,
+                r,
+                vehicleProvider.maintenanceTypes,
+              ),
+              driverNameForEntry(
+                context,
+                v,
+                stored: r.driverName,
+                date: r.date,
+              ),
+            ].any((t) => (t ?? '').toLowerCase().contains(query));
+            if (!trackingMatch &&
+                !vehicleMatch &&
                 !serviceTypeMatch &&
                 !providerMatch &&
                 !workOrderMatch &&
@@ -1023,6 +1034,29 @@ class _AllVehiclesMaintenanceHistoryScreenState
               _buildInfoRow(Icons.notes, 'Notes', record.notes!),
             if (record.performedBy != null && record.performedBy!.isNotEmpty)
               _buildInfoRow(Icons.person_outline, 'Logged by', record.performedBy!),
+            _buildInfoRow(
+              Icons.badge_outlined,
+              'Driver',
+              driverNameForEntry(
+                    context,
+                    vehicle,
+                    stored: record.driverName,
+                    date: record.date,
+                  ) ??
+                  'No driver assigned',
+            ),
+            if (MaintenanceAlertId.forRecord(
+                  vehicle,
+                  record,
+                  context.read<VehicleProvider>().maintenanceTypes,
+                ) case final alertId?)
+              _buildInfoRow(Icons.tag_rounded, 'Alert ID', alertId),
+            if (MaintenanceAlertId.closedBy(
+                  vehicle,
+                  record,
+                  context.read<VehicleProvider>().maintenanceTypes,
+                ) case final closedId?)
+              _buildInfoRow(Icons.task_alt_rounded, 'Closes alert', closedId),
 
             // Documents / Receipts
             (() {

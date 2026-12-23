@@ -45,25 +45,6 @@ class _VehicleMaintenanceHistoryScreenState
     });
   }
 
-  /// The alert ID to show on [record]: stored, or derived for older records
-  /// of a type that raises alerts (and their extensions).
-  String? _alertIdOf(VehicleEntity vehicle, MaintenanceRecord record) {
-    if (record.alertId != null) return record.alertId;
-    final type = record.serviceType;
-    if (type == null) return null;
-    final name = type.startsWith('Extension:')
-        ? type.substring('Extension:'.length).trim()
-        : type.trim();
-    final raisesAlerts = context.read<VehicleProvider>().maintenanceTypes.any(
-          (t) => !t.isNoAlert && t.name.toLowerCase() == name.toLowerCase(),
-        );
-    if (!raisesAlerts) return null;
-    // An older extension isn't linked to its service by ID; leave it blank
-    // rather than show an ID that doesn't match the alert.
-    if (type.startsWith('Extension:')) return null;
-    return MaintenanceAlertId.of(vehicle.id, record);
-  }
-
   @override
   Widget build(BuildContext context) {
     final isSuperAdmin = context.watch<AuthProvider>().user?.isSuperAdmin ?? false;
@@ -502,23 +483,9 @@ class _VehicleMaintenanceHistoryScreenState
     String overrideType,
   ) {
     if (record != null) {
+      // copyWith keeps every field (driver, alert ID, attachments…).
       history.add(
-        MaintenanceRecord(
-          date: record.date,
-          mileage: record.mileage,
-          attachmentUrl: record.attachmentUrl,
-          notificationDays: record.notificationDays,
-          cost: record.cost,
-          partsCost: record.partsCost,
-          laborCost: record.laborCost,
-          serviceProvider: record.serviceProvider,
-          workOrderNumber: record.workOrderNumber,
-          serviceType: record.serviceType ?? overrideType,
-          partsReplaced: record.partsReplaced,
-          notes: record.notes,
-          nextServiceMileage: record.nextServiceMileage,
-          nextServiceDate: record.nextServiceDate,
-        ),
+        record.copyWith(serviceType: record.serviceType ?? overrideType),
       );
     }
   }
@@ -707,14 +674,18 @@ class _VehicleMaintenanceHistoryScreenState
                   ) ??
                   'No driver assigned',
             ),
-            if (_alertIdOf(currentVehicle, record) case final alertId?)
+            if (MaintenanceAlertId.forRecord(
+                  currentVehicle,
+                  record,
+                  context.read<VehicleProvider>().maintenanceTypes,
+                ) case final alertId?)
               _buildInfoRow(Icons.tag_rounded, 'Alert ID', alertId),
-            if (record.closesAlertId != null)
-              _buildInfoRow(
-                Icons.task_alt_rounded,
-                'Closes alert',
-                record.closesAlertId!,
-              ),
+            if (MaintenanceAlertId.closedBy(
+                  currentVehicle,
+                  record,
+                  context.read<VehicleProvider>().maintenanceTypes,
+                ) case final closedId?)
+              _buildInfoRow(Icons.task_alt_rounded, 'Closes alert', closedId),
             if (record.followUpCompletions != null && record.followUpCompletions!.isNotEmpty) ...[
               const Divider(height: 24),
               Text(

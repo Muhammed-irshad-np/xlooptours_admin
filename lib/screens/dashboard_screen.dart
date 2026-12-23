@@ -1,3 +1,4 @@
+import 'package:xloop_invoice/features/vehicle/presentation/widgets/maintenance_log_tracking.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/widgets/maintenance_driver_lookup.dart';
 import 'dart:async';
 import 'dart:ui';
@@ -1688,6 +1689,15 @@ class _ActivityTile extends StatelessWidget {
                   ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
+                ),
+                // Its own line: the message above is cut at two lines.
+                MaintenanceLogTrackingLine(
+                  entry: activity,
+                  style: GoogleFonts.inter(
+                    fontSize: 11.sp,
+                    fontWeight: FontWeight.w600,
+                    color: _DT.brand,
+                  ),
                 ),
               ],
             ),
