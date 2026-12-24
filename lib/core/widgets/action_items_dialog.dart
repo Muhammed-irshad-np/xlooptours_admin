@@ -1,3 +1,4 @@
+import '../utils/alert_message_parts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -288,7 +289,7 @@ class _ExpiryCardState extends State<_ExpiryCard> {
                     ),
                     SizedBox(height: 2.h),
                     Text(
-                      widget.alert.message,
+                      splitAlertTracking(widget.alert.message).body,
                       style: GoogleFonts.inter(
                         fontSize: 12.sp,
                         color: danger.withOpacity(0.75),
@@ -296,6 +297,19 @@ class _ExpiryCardState extends State<_ExpiryCard> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    // Alert ID and driver on their own line, never cut off.
+                    if (splitAlertTracking(widget.alert.message).tracking
+                        case final tracking?) ...[
+                      SizedBox(height: 4.h),
+                      SelectableText(
+                        tracking,
+                        style: GoogleFonts.inter(
+                          fontSize: 12.sp,
+                          fontWeight: FontWeight.w700,
+                          color: danger,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

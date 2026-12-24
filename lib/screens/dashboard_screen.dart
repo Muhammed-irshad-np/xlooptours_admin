@@ -1,3 +1,4 @@
+import 'package:xloop_invoice/core/utils/alert_message_parts.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/widgets/maintenance_log_tracking.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/widgets/maintenance_driver_lookup.dart';
 import 'dart:async';
@@ -1488,7 +1489,7 @@ class _ExpiryCardState extends State<_ExpiryCard> {
                         ),
                         SizedBox(height: 4.h),
                         Text(
-                          widget.alert.message,
+                          splitAlertTracking(widget.alert.message).body,
                           style: GoogleFonts.inter(
                             fontSize: 13.sp,
                             color: _DT.danger.withOpacity(0.75),
@@ -1496,6 +1497,19 @@ class _ExpiryCardState extends State<_ExpiryCard> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
+                        // Alert ID and driver on their own line, never cut off.
+                        if (splitAlertTracking(widget.alert.message).tracking
+                            case final tracking?) ...[
+                          SizedBox(height: 4.h),
+                          SelectableText(
+                            tracking,
+                            style: GoogleFonts.inter(
+                              fontSize: 13.sp,
+                              fontWeight: FontWeight.w700,
+                              color: _DT.danger,
+                            ),
+                          ),
+                        ],
                         if (hasExtensions) ...[
                           SizedBox(height: 8.h),
                           GestureDetector(
