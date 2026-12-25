@@ -141,7 +141,9 @@ class NotificationProvider extends ChangeNotifier {
 
   /// Re-computes employee expiry + vehicle maintenance alerts and merges them
   /// into the notification list. Call this after vehicle/employee data loads.
-  Future<void> refreshAlerts({
+  /// Returns false when they could not all be computed, so an empty list
+  /// doesn't mean there is nothing due.
+  Future<bool> refreshAlerts({
     required List<VehicleEntity> vehicles,
     required List<MaintenanceTypeEntity> maintenanceTypes,
     List<EmployeeEntity>? employees,
@@ -151,7 +153,7 @@ class NotificationProvider extends ChangeNotifier {
   }) async {
     // Clear previous computed alerts
     _computedNotifications.clear();
-    await _appendComputedAlerts(
+    final complete = await _appendComputedAlerts(
       vehicles: vehicles,
       maintenanceTypes: maintenanceTypes,
       employees: employees,
@@ -160,6 +162,7 @@ class NotificationProvider extends ChangeNotifier {
       vaultData: vaultData,
     );
     _combineAndSort();
+    return complete;
   }
 
   String? _driverNameOf(VehicleEntity vehicle, List<EmployeeEntity>? employees) {
@@ -174,7 +177,7 @@ class NotificationProvider extends ChangeNotifier {
     return null;
   }
 
-  Future<void> _appendComputedAlerts({
+  Future<bool> _appendComputedAlerts({
     required List<VehicleEntity> vehicles,
     required List<MaintenanceTypeEntity> maintenanceTypes,
     List<EmployeeEntity>? employees,
@@ -368,8 +371,10 @@ class NotificationProvider extends ChangeNotifier {
       }).toList();
 
       _computedNotifications.addAll(vaultNotifications);
+      return true;
     } catch (e) {
       debugPrint('Failed to compute alerts: $e');
+      return false;
     }
   }
 
