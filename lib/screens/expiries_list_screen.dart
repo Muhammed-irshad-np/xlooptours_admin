@@ -43,6 +43,84 @@ class ExpiriesListScreen extends StatefulWidget {
 class _ExpiriesListScreenState extends State<ExpiriesListScreen> {
   int _selectedTabIndex = 0;
   final List<String> _tabs = ['All', 'Company', 'Vehicles', 'Employees', 'Other'];
+  bool _isLoading = true;
+  bool _loadFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadAlerts());
+  }
+
+  /// Alerts are computed from data the dashboard normally loads. Opened by
+  /// link, or from the menu after a refresh on another page, nothing has
+  /// computed them yet, so load whatever is missing and do it here.
+  Future<void> _loadAlerts() async {
+    if (!mounted) return;
+    final vehicleProvider = context.read<VehicleProvider>();
+    final employeeProvider = context.read<EmployeeProvider>();
+    final vaultProvider = context.read<VaultProvider>();
+    final notificationProvider = context.read<NotificationProvider>();
+    try {
+      await Future.wait<void>([
+        if (vehicleProvider.vehicles.isEmpty) vehicleProvider.fetchAllVehicles(),
+        vehicleProvider.ensureMaintenanceTypesLoaded(),
+        if (vehicleProvider.settings == null)
+          vehicleProvider.fetchVehicleSettings(),
+        if (employeeProvider.employees.isEmpty)
+          employeeProvider.fetchAllEmployees(),
+        if (employeeProvider.settings == null)
+          employeeProvider.fetchEmployeeSettings(),
+        if (vaultProvider.vaultData == null) vaultProvider.loadVaultData(),
+      ]);
+      await notificationProvider.refreshAlerts(
+        vehicles: vehicleProvider.vehicles,
+        maintenanceTypes: vehicleProvider.maintenanceTypes,
+        employees: employeeProvider.employees,
+        employeeSettings: employeeProvider.settings,
+        vehicleSettings: vehicleProvider.settings,
+        vaultData: vaultProvider.vaultData,
+      );
+    } catch (e) {
+      debugPrint('Error loading alerts: $e');
+    }
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      // The providers swallow load errors. With neither vehicles nor
+      // employees there was nothing to check, so don't call it all clear.
+      _loadFailed = vehicleProvider.vehicles.isEmpty &&
+          employeeProvider.employees.isEmpty;
+    });
+  }
+
+  Widget _buildLoadFailed() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.cloud_off_rounded, size: 48.sp, color: _DT.danger),
+          SizedBox(height: 16.h),
+          Text(
+            'Could not load the action items',
+            style: GoogleFonts.inter(
+              fontSize: 16.sp,
+              color: _DT.textSecondary,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          SizedBox(height: 12.h),
+          TextButton(
+            onPressed: () {
+              setState(() => _isLoading = true);
+              _loadAlerts();
+            },
+            child: const Text('Try again'),
+          ),
+        ],
+      ),
+    );
+  }
 
   List<NotificationEntity> _getFilteredExpiries(List<NotificationEntity> allExpiries) {
     if (_selectedTabIndex == 0) return allExpiries;
@@ -100,6 +178,11 @@ class _ExpiriesListScreenState extends State<ExpiriesListScreen> {
               .where((n) => n.type == NotificationType.expiry)
               .toList();
           final filtered = _getFilteredExpiries(expiries);
+
+          if (expiries.isEmpty && _isLoading) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (expiries.isEmpty && _loadFailed) return _buildLoadFailed();
 
           return Padding(
             padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 24.h),
