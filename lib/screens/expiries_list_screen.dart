@@ -55,7 +55,11 @@ class _ExpiriesListScreenState extends State<ExpiriesListScreen> {
   /// Alerts are computed from data the dashboard normally loads. Opened by
   /// link, or from the menu after a refresh on another page, nothing has
   /// computed them yet, so load whatever is missing and do it here.
-  Future<void> _loadAlerts() async {
+  ///
+  /// A retry passes [reload] to fetch everything again: offline, Firestore
+  /// answers list queries from its cache without an error, so a list that
+  /// looks loaded may be only part of the data.
+  Future<void> _loadAlerts({bool reload = false}) async {
     if (!mounted) return;
     final vehicleProvider = context.read<VehicleProvider>();
     final employeeProvider = context.read<EmployeeProvider>();
@@ -64,15 +68,19 @@ class _ExpiriesListScreenState extends State<ExpiriesListScreen> {
     var complete = false;
     try {
       await Future.wait<void>([
-        if (vehicleProvider.vehicles.isEmpty) vehicleProvider.fetchAllVehicles(),
-        vehicleProvider.ensureMaintenanceTypesLoaded(),
-        if (vehicleProvider.settings == null)
+        if (reload || vehicleProvider.vehicles.isEmpty)
+          vehicleProvider.fetchAllVehicles(),
+        reload
+            ? vehicleProvider.fetchAllMaintenanceTypes()
+            : vehicleProvider.ensureMaintenanceTypesLoaded(),
+        if (reload || vehicleProvider.settings == null)
           vehicleProvider.fetchVehicleSettings(),
-        if (employeeProvider.employees.isEmpty)
+        if (reload || employeeProvider.employees.isEmpty)
           employeeProvider.fetchAllEmployees(),
-        if (employeeProvider.settings == null)
+        if (reload || employeeProvider.settings == null)
           employeeProvider.fetchEmployeeSettings(),
-        if (vaultProvider.vaultData == null) vaultProvider.loadVaultData(),
+        if (reload || vaultProvider.vaultData == null)
+          vaultProvider.loadVaultData(),
       ]);
       complete = await notificationProvider.refreshAlerts(
         vehicles: vehicleProvider.vehicles,
@@ -116,7 +124,7 @@ class _ExpiriesListScreenState extends State<ExpiriesListScreen> {
           TextButton(
             onPressed: () {
               setState(() => _isLoading = true);
-              _loadAlerts();
+              _loadAlerts(reload: true);
             },
             child: const Text('Try again'),
           ),
