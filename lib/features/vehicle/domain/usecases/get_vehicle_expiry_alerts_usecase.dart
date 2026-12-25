@@ -41,6 +41,8 @@ class GetVehicleExpiryAlertsUseCase {
           alerts.add(
             VehicleExpiryAlert(
               vehicleId: vehicle.id,
+              make: vehicle.make,
+              model: vehicle.model,
               plateNumber: vehicle.plateNumber,
               documentType: 'Isthimara',
               expiryDate: vehicle.registration!.expiryDate,
@@ -58,6 +60,8 @@ class GetVehicleExpiryAlertsUseCase {
           alerts.add(
             VehicleExpiryAlert(
               vehicleId: vehicle.id,
+              make: vehicle.make,
+              model: vehicle.model,
               plateNumber: vehicle.plateNumber,
               documentType: 'Fahas',
               expiryDate: vehicle.fahas!.expiryDate,
@@ -75,6 +79,8 @@ class GetVehicleExpiryAlertsUseCase {
           alerts.add(
             VehicleExpiryAlert(
               vehicleId: vehicle.id,
+              make: vehicle.make,
+              model: vehicle.model,
               plateNumber: vehicle.plateNumber,
               documentType: 'Insurance',
               expiryDate: vehicle.insurance!.expiryDate,
@@ -92,6 +98,8 @@ class GetVehicleExpiryAlertsUseCase {
           alerts.add(
             VehicleExpiryAlert(
               vehicleId: vehicle.id,
+              make: vehicle.make,
+              model: vehicle.model,
               plateNumber: vehicle.plateNumber,
               documentType: 'Bahrain Insurance',
               expiryDate: vehicle.bahrainInsurance!.expiryDate,
@@ -111,6 +119,8 @@ class GetVehicleExpiryAlertsUseCase {
             alerts.add(
               VehicleExpiryAlert(
                 vehicleId: vehicle.id,
+                make: vehicle.make,
+                model: vehicle.model,
                 plateNumber: vehicle.plateNumber,
                 documentType: 'Tafweed',
                 expiryDate: tafweed.expiryDate,
