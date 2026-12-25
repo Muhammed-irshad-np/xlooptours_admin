@@ -284,8 +284,6 @@ class _ExpiryCardState extends State<_ExpiryCard> {
                         fontSize: 13.sp,
                         color: danger,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                     SizedBox(height: 2.h),
                     Text(

@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/usecases/usecase.dart';
+import '../../../../core/utils/alert_heading.dart';
 import '../../domain/entities/notification_entity.dart';
 import '../../domain/usecases/notification_usecases.dart';
 import '../../domain/usecases/mark_all_notifications_as_read.dart';
@@ -196,9 +197,12 @@ class NotificationProvider extends ChangeNotifier {
             alert.expiryDate.toLocal().toString().split(' ')[0];
         return NotificationEntity(
           id: id,
-          title: isExpired
-              ? '${alert.documentType} Expired'
-              : '${alert.documentType} Expiring Soon',
+          title: alertHeading(
+            isExpired
+                ? '${alert.documentType} Expired'
+                : '${alert.documentType} Expiring Soon',
+            alert.employeeName,
+          ),
           message: isExpired
               ? '${alert.employeeName}\'s ${alert.documentType} expired on '
                   '$expiryDateStr ($absDays days ago).'
@@ -238,7 +242,14 @@ class NotificationProvider extends ChangeNotifier {
 
         return NotificationEntity(
           id: id,
-          title: '⚠️ ${alert.category} Overdue',
+          title: alertHeading(
+            '⚠️ ${alert.category} Overdue',
+            vehicleHeadingLabel(
+              make: alert.vehicle.make,
+              model: alert.vehicle.model,
+              plateNumber: alert.vehicle.plateNumber,
+            ),
+          ),
           message: trackedMessage,
           timestamp: DateTime.now(),
           isRead: _readVirtualIds.contains(id),
@@ -305,9 +316,16 @@ class NotificationProvider extends ChangeNotifier {
 
         return NotificationEntity(
           id: id,
-          title: isExpired
-              ? 'Vehicle ${alert.documentType} Expired'
-              : 'Vehicle ${alert.documentType} Expiring',
+          title: alertHeading(
+            isExpired
+                ? 'Vehicle ${alert.documentType} Expired'
+                : 'Vehicle ${alert.documentType} Expiring',
+            vehicleHeadingLabel(
+              make: alert.make,
+              model: alert.model,
+              plateNumber: alert.plateNumber,
+            ),
+          ),
           message: isExpired
               ? 'Vehicle ${alert.plateNumber}\'s ${alert.documentType}$holderSuffix expired on '
                   '$expiryDateStr ($absDays days ago).'
