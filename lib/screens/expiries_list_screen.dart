@@ -59,6 +59,7 @@ class _ExpiriesListScreenState extends State<ExpiriesListScreen> {
     final employeeProvider = context.read<EmployeeProvider>();
     final vaultProvider = context.read<VaultProvider>();
     final notificationProvider = context.read<NotificationProvider>();
+    var complete = false;
     try {
       await Future.wait<void>([
         if (vehicleProvider.vehicles.isEmpty) vehicleProvider.fetchAllVehicles(),
@@ -71,7 +72,7 @@ class _ExpiriesListScreenState extends State<ExpiriesListScreen> {
           employeeProvider.fetchEmployeeSettings(),
         if (vaultProvider.vaultData == null) vaultProvider.loadVaultData(),
       ]);
-      await notificationProvider.refreshAlerts(
+      complete = await notificationProvider.refreshAlerts(
         vehicles: vehicleProvider.vehicles,
         maintenanceTypes: vehicleProvider.maintenanceTypes,
         employees: employeeProvider.employees,
@@ -85,9 +86,11 @@ class _ExpiriesListScreenState extends State<ExpiriesListScreen> {
     if (!mounted) return;
     setState(() {
       _isLoading = false;
-      // The providers swallow load errors. With neither vehicles nor
-      // employees there was nothing to check, so don't call it all clear.
-      _loadFailed = vehicleProvider.vehicles.isEmpty &&
+      // The providers swallow load errors and leave their lists empty, so a
+      // missing list means some alerts were never checked: not all clear.
+      _loadFailed = !complete ||
+          vehicleProvider.vehicles.isEmpty ||
+          vehicleProvider.maintenanceTypes.isEmpty ||
           employeeProvider.employees.isEmpty;
     });
   }
