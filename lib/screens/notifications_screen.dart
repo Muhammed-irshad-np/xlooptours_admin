@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../features/notifications/domain/entities/notification_entity.dart';
+import '../features/notifications/presentation/activity_log_search.dart';
 import '../features/notifications/presentation/providers/notification_provider.dart';
 import '../core/utils/update_dialog_helper.dart';
 import 'package:timeago/timeago.dart' as timeago;
@@ -19,6 +20,9 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  bool _isSearching = false;
+
   @override
   void initState() {
     super.initState();
@@ -35,23 +39,57 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _isSearching = !_isSearching;
+      _searchController.clear();
+    });
+  }
+
+  Widget _buildSearchField() {
+    return TextField(
+      controller: _searchController,
+      autofocus: true,
+      onChanged: (_) => setState(() {}),
+      style: GoogleFonts.inter(fontSize: 16.sp),
+      decoration: InputDecoration(
+        hintText: 'Search by user, action, name or date...',
+        hintStyle: GoogleFonts.inter(fontSize: 16.sp, color: Colors.grey[500]),
+        border: InputBorder.none,
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.grey[50], // Light background
       appBar: AppBar(
-        title: Text(
-          'Activity Logs',
-          style: GoogleFonts.inter(
-            fontWeight: FontWeight.bold,
-            fontSize: 24.sp,
-            color: Colors.indigo[900],
-          ),
-        ),
+        title: _isSearching
+            ? _buildSearchField()
+            : Text(
+                'Activity Logs',
+                style: GoogleFonts.inter(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 24.sp,
+                  color: Colors.indigo[900],
+                ),
+              ),
         backgroundColor: Colors.white,
         elevation: 0,
         centerTitle: false,
         iconTheme: IconThemeData(color: Colors.indigo[900]),
         actions: [
+          IconButton(
+            icon: Icon(_isSearching ? Icons.close : Icons.search),
+            tooltip: _isSearching ? 'Close search' : 'Search',
+            onPressed: _toggleSearch,
+          ),
           Consumer<NotificationProvider>(
             builder: (context, provider, child) {
               final unreadCount = provider.notifications
@@ -110,12 +148,40 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             );
           }
 
+          final query = _searchController.text;
+          final matches = notifications
+              .where(
+                (n) =>
+                    activityMatchesSearch(n, query) ||
+                    // Older maintenance entries show their driver and alert
+                    // on a line of their own.
+                    activityMatchesSearch(
+                      n,
+                      query,
+                      extraText: MaintenanceLogTrackingLine.textFor(
+                        n,
+                        vehicles: context.read<VehicleProvider>(),
+                        employees: context.read<EmployeeProvider>().employees,
+                        onlyWhenMissing: true,
+                      ),
+                    ),
+              )
+              .toList();
+          if (matches.isEmpty) {
+            return Center(
+              child: Text(
+                'No activity matches "${query.trim()}"',
+                style: GoogleFonts.inter(color: Colors.grey, fontSize: 16.sp),
+              ),
+            );
+          }
+
           return ListView.separated(
             padding: EdgeInsets.all(24.w),
-            itemCount: notifications.length,
+            itemCount: matches.length,
             separatorBuilder: (c, i) => SizedBox(height: 12.h),
             itemBuilder: (context, index) {
-              final notification = notifications[index];
+              final notification = matches[index];
               return _buildNotificationCard(context, notification);
             },
           );
