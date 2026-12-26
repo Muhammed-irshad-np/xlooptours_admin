@@ -260,13 +260,15 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     count: provider.users.length,
                   ),
                   SizedBox(width: 4.w),
-                  _buildTabItem(
-                    index: 1,
-                    label: 'Roles & Permissions',
-                    icon: Icons.security_outlined,
-                    count: provider.roles.length,
-                  ),
-                  SizedBox(width: 4.w),
+                  if (canManageRoles) ...[
+                    _buildTabItem(
+                      index: 1,
+                      label: 'Roles & Permissions',
+                      icon: Icons.security_outlined,
+                      count: provider.roles.length,
+                    ),
+                    SizedBox(width: 4.w),
+                  ],
                   _buildTabItem(
                     index: 2,
                     label: 'Activity Logs',
@@ -284,7 +286,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     padding: EdgeInsets.symmetric(vertical: 60.h),
                     child: const Center(child: CircularProgressIndicator()),
                   )
-                : _selectedTabIndex == 0
+                : _selectedTabIndex == 0 ||
+                      (_selectedTabIndex == 1 && !canManageRoles)
                 ? _buildUsersTab(provider)
                 : _selectedTabIndex == 1
                 ? _buildRolesTab(provider)
