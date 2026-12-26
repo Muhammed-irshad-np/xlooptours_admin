@@ -340,6 +340,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                   isExpanded: true,
                   decoration: InputDecoration(
                     labelText: 'Employee',
+                    errorMaxLines: 3,
                     hintText: 'Select an employee',
                     prefixIcon: const Icon(Icons.badge_outlined),
                     border: OutlineInputBorder(
@@ -407,6 +408,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                   onChanged: (val) => _ownName = val,
                   decoration: InputDecoration(
                     labelText: 'Display name',
+                    errorMaxLines: 3,
                     prefixIcon: const Icon(Icons.person_outline),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8.r),
@@ -423,6 +425,8 @@ class _UserFormDialogState extends State<UserFormDialog> {
                     keyboardType: TextInputType.emailAddress,
                     decoration: InputDecoration(
                       labelText: 'Login email (username)',
+                      errorMaxLines: 3,
+                      helperMaxLines: 3,
                       prefixIcon: const Icon(Icons.email_outlined),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8.r),
@@ -446,6 +450,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                     obscureText: _obscurePassword,
                     decoration: InputDecoration(
                       labelText: 'Password',
+                      errorMaxLines: 3,
                       prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
                         icon: Icon(
