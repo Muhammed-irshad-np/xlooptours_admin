@@ -16,6 +16,16 @@ class VehicleEntity extends Equatable {
     return null;
   }
   
+  /// Whether the authorization of [currentDriverId] has run out. It is still
+  /// valid on its expiry date.
+  bool get isTafweedExpired {
+    if (tafweeds == null || tafweeds!.isEmpty) return false;
+    final now = DateTime.now();
+    return tafweeds!.last.expiryDate.isBefore(
+      DateTime(now.year, now.month, now.day),
+    );
+  }
+
   final String? imageUrl;
   final bool isActive;
   final VehicleDocument? insurance;

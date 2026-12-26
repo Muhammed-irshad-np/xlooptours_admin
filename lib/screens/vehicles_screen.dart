@@ -327,13 +327,25 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
               children: [
                 Icon(Icons.person, size: 14.sp, color: Colors.blueGrey),
                 SizedBox(width: 4.w),
-                Text(
-                  driver != null ? driver.fullName : 'No Tafweed Issued',
-                  style: TextStyle(
-                    color: driver != null ? Colors.black87 : Colors.orange,
-                    fontWeight: FontWeight.w500,
+                Flexible(
+                  child: Text(
+                    driver != null ? driver.fullName : 'No Tafweed Issued',
+                    style: TextStyle(
+                      color: driver != null ? Colors.black87 : Colors.orange,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
+                if (driver != null && vehicle.isTafweedExpired) ...[
+                  SizedBox(width: 6.w),
+                  const Text(
+                    'Tafweed Expired',
+                    style: TextStyle(
+                      color: Colors.red,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
               ],
             ),
             SizedBox(height: 4.h),
