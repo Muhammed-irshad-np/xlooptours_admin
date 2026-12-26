@@ -19,6 +19,7 @@ import '../core/utils/activity_logger.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
 
 import '../widgets/add_maintenance_record_dialog.dart';
+import '../widgets/responsive_layout.dart';
 import 'tafweed_history_view_all_screen.dart';
 import '../features/vehicle/presentation/widgets/authorize_driver_to_vehicle_dialog.dart';
 
@@ -60,7 +61,7 @@ class VehicleDetailScreen extends StatelessWidget {
           children: [
             if (currentVehicle.imageUrl != null)
               Container(
-                height: 200,
+                height: ResponsiveLayout.isMobile(context) ? 200 : 360,
                 width: double.infinity,
                 margin: const EdgeInsets.only(bottom: 16),
                 decoration: BoxDecoration(
@@ -70,7 +71,9 @@ class VehicleDetailScreen extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 child: Image.network(
                   currentVehicle.imageUrl!,
-                  fit: BoxFit.cover,
+                  // The box is much wider than a photo on a laptop, so
+                  // filling it cut off the top and bottom.
+                  fit: BoxFit.contain,
                   loadingBuilder: (context, child, loadingProgress) {
                     if (loadingProgress == null) return child;
                     return const Center(child: CircularProgressIndicator());
