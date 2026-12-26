@@ -419,7 +419,7 @@ class _RegistrationScreenState extends State<RegistrationScreen>
                     Text(
                       _errorMessage.value!,
                       style: GoogleFonts.merriweather(
-                        color: _darkNavy,
+                        color: Colors.white,
                         fontSize: 18.sp,
                       ),
                       textAlign: TextAlign.center,
