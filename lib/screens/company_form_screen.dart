@@ -5,6 +5,7 @@ import '../features/company/domain/entities/company_entity.dart';
 import '../features/company/presentation/providers/company_provider.dart';
 import '../widgets/responsive_layout.dart';
 import '../core/widgets/confirm_save_dialog.dart';
+import '../core/widgets/duplicate_check.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../core/utils/capitalize_first_letter_formatter.dart';
 
@@ -92,8 +93,35 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
     super.dispose();
   }
 
+  /// Asks before saving a name another company already has. Editing a company
+  /// without changing its name never asks.
+  Future<bool> _confirmCompanyName() async {
+    final name = _companyNameController.text;
+    if (widget.company != null && sameText(name, widget.company!.companyName)) {
+      return true;
+    }
+
+    final provider = context.read<CompanyProvider>();
+    // Opened straight from its link, the list has not been loaded yet.
+    if (provider.companies.isEmpty) await provider.loadCompanies();
+    if (!mounted) return false;
+
+    final taken = provider.companies.any(
+      (c) => c.id != widget.company?.id && sameText(c.companyName, name),
+    );
+    if (!taken) return true;
+    return confirmSaveDuplicate(
+      context,
+      title: 'Company already exists',
+      message:
+          'A company with this name already exists. Do you want to continue?',
+    );
+  }
+
   Future<void> _saveCompany() async {
     if (_formKey.currentState!.validate() && !_isSaving.value) {
+      if (!await _confirmCompanyName() || !mounted) return;
+
       // Show confirmation dialog with entered details
       final sections = <ConfirmDetailSection>[
         ConfirmDetailSection(
