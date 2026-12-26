@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../features/company/domain/entities/company_entity.dart';
 import '../features/company/presentation/providers/company_provider.dart';
 import '../widgets/responsive_layout.dart';
+import '../core/utils/activity_logger.dart';
+import '../core/utils/change_diff_helper.dart';
 import '../core/widgets/confirm_save_dialog.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../core/utils/capitalize_first_letter_formatter.dart';
@@ -90,6 +92,28 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
     _isSaving.dispose();
     _caseCodes.dispose();
     super.dispose();
+  }
+
+  /// Records the save in the Activity Logs.
+  Future<void> _logSaved(CompanyEntity company) {
+    final before = widget.company;
+    if (before == null) {
+      return ActivityLogger.log(
+        context,
+        title: 'Company Added',
+        message: 'Company ${company.companyName} has been added.',
+        relatedId: company.id,
+      );
+    }
+    final changes = ChangeDiffHelper.describeCompanyChanges(before, company);
+    return ActivityLogger.log(
+      context,
+      title: 'Company Updated',
+      message: changes == null
+          ? 'Company ${company.companyName} has been updated.'
+          : 'Company ${company.companyName} updated: $changes.',
+      relatedId: company.id,
+    );
   }
 
   Future<void> _saveCompany() async {
@@ -233,6 +257,8 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
         }
 
         if (mounted && success) {
+          await _logSaved(company);
+          if (!mounted) return;
           Navigator.pop(context, company);
         } else if (mounted && !success) {
           final error = context.read<CompanyProvider>().errorMessage;
