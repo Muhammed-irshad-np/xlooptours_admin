@@ -24,6 +24,7 @@ import '../../features/xloop_vault/presentation/providers/vault_provider.dart';
 import '../../features/xloop_vault/domain/entities/vault_data.dart';
 import '../../features/vehicle/presentation/widgets/maintenance_extension_dialog.dart';
 import '../../features/vehicle/domain/usecases/get_vehicle_maintenance_alerts_usecase.dart';
+import '../../features/vehicle/presentation/widgets/expiry_date_check.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
@@ -2255,7 +2256,7 @@ class UpdateDialogHelper {
                         ],
                       ] else ...[
                         CustomDatePicker(
-                          label: 'New Expiry Date',
+                          label: 'New Expiry Date *',
                           date: selectedDate,
                           onTap: () async {
                             final picked = await showDatePicker(
@@ -2336,6 +2337,50 @@ class UpdateDialogHelper {
                             AppSnackBar.showError(ctx, problem);
                             return;
                           }
+
+                          // Checked before anything is uploaded. Saving with
+                          // no date used to remove the document altogether.
+                          final newExpiry = selectedDate;
+                          if (newExpiry == null) {
+                            AppSnackBar.showError(
+                              ctx,
+                              'Please select the new expiry date.',
+                            );
+                            return;
+                          }
+                          if (documentType == 'Tafweed') {
+                            final dateError = tafweedDatesError(
+                              issuedDate ?? DateTime.now(),
+                              newExpiry,
+                            );
+                            if (dateError != null) {
+                              AppSnackBar.showError(ctx, dateError);
+                              return;
+                            }
+                          }
+                          final currentExpiry = switch (documentType) {
+                            'Isthimara' => vehicle.registration?.expiryDate,
+                            'Insurance' => vehicle.insurance?.expiryDate,
+                            'Fahas' => vehicle.fahas?.expiryDate,
+                            'Bahrain Insurance' =>
+                              vehicle.bahrainInsurance?.expiryDate,
+                            // Another driver's tafweed is not a renewal.
+                            'Tafweed' =>
+                              vehicle.tafweeds
+                                  ?.where((t) => t.driverId == selectedDriverId)
+                                  .firstOrNull
+                                  ?.expiryDate,
+                            _ => null,
+                          };
+                          if (!await checkNotEarlierThanCurrent(
+                            ctx,
+                            document: documentType,
+                            current: currentExpiry,
+                            expiry: newExpiry,
+                          )) {
+                            return;
+                          }
+                          if (!ctx.mounted) return;
 
                           setState(() => isSaving = true);
                           try {
