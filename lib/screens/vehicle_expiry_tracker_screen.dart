@@ -75,6 +75,12 @@ class _VehicleExpiryTrackerScreenState
       final alerts = await expiryUseCase(includeAll: true);
       _allAlerts = alerts;
 
+      // Opened right after a page refresh, nothing may have loaded them yet.
+      if (vehicleProvider.vehicles.isEmpty) {
+        await vehicleProvider.fetchAllVehicles();
+      }
+      await vehicleProvider.ensureMaintenanceTypesLoaded();
+
       _allMaintenanceAlerts = maintenanceUseCase(
         vehicles: vehicleProvider.vehicles,
         maintenanceTypes: vehicleProvider.maintenanceTypes,
@@ -84,6 +90,8 @@ class _VehicleExpiryTrackerScreenState
       final followUpUseCase = sl<GetVehicleFollowUpAlertsUseCase>();
       _allFollowUpAlerts = followUpUseCase(
         vehicles: vehicleProvider.vehicles,
+        // Every open follow-up is listed, not only the overdue ones.
+        includeAll: true,
       );
 
       // Extract unique document types
@@ -157,6 +165,8 @@ class _VehicleExpiryTrackerScreenState
         final today = DateTime(_now.year, _now.month, _now.day);
         return alert.nextServiceDate!.difference(today).inDays;
       }
+      final dueKm = alert.nextServiceMileage ?? 0;
+      if (dueKm > 0) return dueKm - (alert.currentMileage ?? 0);
       return 0; // Default to urgent if no date
     }
     return 0;
@@ -1109,16 +1119,20 @@ class _VehicleFollowUpCardState extends State<_VehicleFollowUpCard> {
     final a = widget.alert;
     
     // Determine urgency based on date if available
+    final dueKm = a.nextServiceMileage ?? 0;
+    final kmReached = dueKm > 0 && (a.currentMileage ?? 0) >= dueKm;
     bool isOverdue = false;
     bool isCritical = false;
-    if (a.nextServiceDate != null) {
+    if (kmReached) {
+      isOverdue = true;
+    } else if (a.nextServiceDate != null) {
       final _now = DateTime.now();
       final today = DateTime(_now.year, _now.month, _now.day);
       final days = a.nextServiceDate!.difference(today).inDays;
       isOverdue = days < 0;
       isCritical = days >= 0 && days <= 15;
     } else {
-      isCritical = true; // Urgent if only mileage or no date is set
+      isCritical = dueKm == 0; // Urgent if neither date nor mileage is set
     }
 
     final color = isOverdue
