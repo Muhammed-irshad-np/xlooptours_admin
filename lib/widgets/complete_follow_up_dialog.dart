@@ -86,19 +86,8 @@ class _CompleteFollowUpDialogState extends State<CompleteFollowUpDialog> {
   /// is treated as a typo and blocked. Anything subtler is caught downstream
   /// by the plausibility engine when the reading is written to the odometer
   /// log.
-  String? _validateOdometer(String? v) {
-    if (v == null || v.isEmpty) return 'Required';
-    final parsed = int.tryParse(v);
-    if (parsed == null) return 'Invalid odometer';
-
-    final last = _lastKnownOdometer;
-    if (last != null &&
-        last - parsed > OdometerPolicy.maxServiceKmBelowLast) {
-      return 'Over ${OdometerPolicy.maxServiceKmBelowLast} km below last '
-          '($last km)';
-    }
-    return null;
-  }
+  String? _validateOdometer(String? v) =>
+      OdometerPolicy.serviceOdometerError(v, last: _lastKnownOdometer);
 
   /// Cost is required so it isn't left blank by accident; 0 is accepted when
   /// the work was free.

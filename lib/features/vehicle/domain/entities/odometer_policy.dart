@@ -105,6 +105,19 @@ class OdometerPolicy extends Equatable {
   /// mileage is allowed (with a warning) up to this gap, and blocked beyond it.
   static const int maxServiceKmBelowLast = 5000;
 
+  /// Why [typed] can't be saved as a service odometer, or null when it can.
+  /// [last] is the vehicle's last recorded reading, if there is one.
+  static String? serviceOdometerError(String? typed, {required int? last}) {
+    if (typed == null || typed.trim().isEmpty) return 'Required';
+    final km = int.tryParse(typed.trim());
+    if (km == null) return 'Invalid';
+    if (km <= 0) return 'Must be more than 0 km';
+    if (last != null && last - km > maxServiceKmBelowLast) {
+      return 'Over $maxServiceKmBelowLast km below last ($last km)';
+    }
+    return null;
+  }
+
   /// Largest delta that is physically possible across [days].
   ///
   /// Clamped to at least one day so a same-day second reading still gets the

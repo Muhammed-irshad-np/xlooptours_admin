@@ -721,19 +721,11 @@ class _AddMaintenanceRecordDialogState
   /// [OdometerPolicy.maxServiceKmBelowLast] is treated as a typo and blocked.
   /// Subtler slips are caught by the plausibility engine when the reading
   /// reaches the odometer log, where the full history is available.
-  String? _validateServiceOdometer(String? v) {
-    if (v == null || v.isEmpty) return 'Required';
-    final parsed = int.tryParse(v);
-    if (parsed == null) return 'Invalid';
-
-    final last = widget.vehicle.currentOdometer;
-    if (last != null &&
-        last - parsed > OdometerPolicy.maxServiceKmBelowLast) {
-      return 'Over ${OdometerPolicy.maxServiceKmBelowLast} km below last '
-          '($last km)';
-    }
-    return null;
-  }
+  String? _validateServiceOdometer(String? v) =>
+      OdometerPolicy.serviceOdometerError(
+        v,
+        last: widget.vehicle.currentOdometer,
+      );
 
   /// Cost is required so it isn't left blank by accident; 0 is accepted when
   /// the service was free.
