@@ -226,6 +226,9 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
           assignedCaseCodes: _selectedCompany.value?.usesCaseCode == true
               ? _assignedCaseCodes.value
               : [],
+          // Not on this form, so carry them over instead of resetting them.
+          email: widget.customer?.email,
+          status: widget.customer?.status ?? 'ACTIVE',
           createdAt: widget.customer?.createdAt ?? DateTime.now(),
         );
 
