@@ -15,6 +15,7 @@ import '../../features/vehicle/domain/entities/odometer_policy.dart';
 import '../../features/notifications/presentation/providers/notification_provider.dart';
 import '../../widgets/custom_date_picker.dart';
 import '../../widgets/complete_follow_up_dialog.dart';
+import '../../widgets/confirm_maintenance_details.dart';
 import '../../features/vehicle/domain/entities/vehicle_documents.dart';
 import '../../features/employee/domain/entities/employee_contact.dart';
 import '../../features/employee/domain/entities/employee_documents.dart';
@@ -31,6 +32,7 @@ import '../../features/finance/presentation/providers/finance_provider.dart';
 import '../../features/finance/presentation/providers/fund_account_provider.dart';
 import '../../features/finance/domain/entities/expense_entity.dart';
 import '../../features/finance/domain/entities/fund_account_entity.dart';
+import '../widgets/confirm_save_dialog.dart';
 import '../widgets/inline_expense_section.dart';
 import '../../injection_container.dart';
 import '../utils/activity_logger.dart';
@@ -1351,6 +1353,29 @@ class UpdateDialogHelper {
                             AppSnackBar.showError(context, problem);
                             return;
                           }
+
+                          final confirmed = await showConfirmSaveDialog(
+                            context: context,
+                            title: 'Confirm Maintenance',
+                            entityName:
+                                '${vehicle.make} ${vehicle.model} (${vehicle.plateNumber})',
+                            sections: [
+                              maintenanceConfirmSection(
+                                title: category,
+                                date: selectedDate!,
+                                odometer: mileageController.text,
+                                cost: costController.text,
+                                workshop: selectedShopName,
+                                notes: notesController.text,
+                                followUp: isFollowUpRequired,
+                                followUpReason: followUpReasonController.text,
+                                followUpDate: followUpDate,
+                                followUpOdometer: followUpKmController.text,
+                                logToFinance: inlineExpense.enabled,
+                              ),
+                            ],
+                          );
+                          if (confirmed != true || !context.mounted) return;
 
                           setState(() => isSaving = true);
 
