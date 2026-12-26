@@ -3,6 +3,7 @@ import 'package:xloop_invoice/core/utils/app_snack_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:xloop_invoice/features/vehicle/domain/entities/follow_up_order.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_entity.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_documents.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/providers/vehicle_provider.dart';
@@ -88,6 +89,10 @@ class _VehicleMaintenanceHistoryScreenState
 
           return matchesCategory && matchesShop && matchesDate;
         }).toList();
+
+        if (_selectedFilter == 'Follow-ups') {
+          filteredHistory.sort(comparePendingFollowUpsFirst);
+        }
 
         final double totalCost = filteredHistory.fold(
           0.0,
