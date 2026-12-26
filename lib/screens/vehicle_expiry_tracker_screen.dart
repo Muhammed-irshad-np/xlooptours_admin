@@ -11,6 +11,7 @@ import 'package:xloop_invoice/injection_container.dart';
 import 'package:xloop_invoice/core/widgets/modern_app_bar.dart';
 import 'package:provider/provider.dart';
 import 'package:xloop_invoice/widgets/add_maintenance_record_dialog.dart';
+import 'package:xloop_invoice/widgets/complete_follow_up_dialog.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/widgets/maintenance_extension_dialog.dart';
 import 'package:intl/intl.dart';
 
@@ -1042,11 +1043,12 @@ class _VehicleFollowUpCard extends StatefulWidget {
 class _VehicleFollowUpCardState extends State<_VehicleFollowUpCard> {
   bool _hovered = false;
 
-  void _markAsReplaced(BuildContext context) {
+  void _completeRevisit(BuildContext context) {
     showDialog<bool>(
       context: context,
-      builder: (context) => AddMaintenanceRecordDialog(
+      builder: (context) => CompleteFollowUpDialog(
         vehicle: widget.alert.vehicle,
+        record: widget.alert.record,
       ),
     ).then((success) {
       if (success == true && widget.onRefresh != null) {
@@ -1229,7 +1231,7 @@ class _VehicleFollowUpCardState extends State<_VehicleFollowUpCard> {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 ElevatedButton.icon(
-                  onPressed: () => _markAsReplaced(context),
+                  onPressed: () => _completeRevisit(context),
                   icon: Icon(Icons.build, size: 14.sp),
                   label: Text(
                     'Complete Revisit',
