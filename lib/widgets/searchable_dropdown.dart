@@ -14,7 +14,7 @@ class SearchableDropdown<T> extends FormField<T> {
   final Widget Function(BuildContext, T)? itemWidgetBuilder;
 
   /// Replaces the default outlined look, so the field can match the
-  /// surrounding form. [labelText] still titles the search dialog.
+  /// surrounding form.
   final InputDecoration? decoration;
   final TextStyle? style;
 

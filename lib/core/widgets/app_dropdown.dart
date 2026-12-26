@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:google_fonts/google_fonts.dart';
+
+import 'anchored_search_menu.dart';
 
 /// Dropdowns with at least this many items open a searchable picker instead
 /// of the plain Material menu. See rules.md ("Dropdowns").
@@ -10,8 +10,9 @@ const int kSearchableDropdownThreshold = 4;
 ///
 /// The closed field is the real [DropdownButtonFormField], so decoration,
 /// hint, validation and error text look exactly as before. When the list has
-/// [kSearchableDropdownThreshold] or more items, tapping it opens a search
-/// dialog instead of the Material menu. Set [searchable] to force either way.
+/// [kSearchableDropdownThreshold] or more items, tapping it opens a
+/// searchable list next to it instead of the Material menu. Set [searchable]
+/// to force either way.
 class AppDropdownFormField<T> extends StatefulWidget {
   const AppDropdownFormField({
     super.key,
@@ -45,7 +46,6 @@ class AppDropdownFormField<T> extends StatefulWidget {
     this.borderRadius,
     this.padding,
     this.searchable,
-    this.searchTitle,
     this.searchHint = 'Search…',
   });
 
@@ -84,8 +84,6 @@ class AppDropdownFormField<T> extends StatefulWidget {
   /// Null = automatic (searchable when items >= [kSearchableDropdownThreshold]).
   final bool? searchable;
 
-  /// Search dialog title. Defaults to the decoration's label or hint.
-  final String? searchTitle;
   final String searchHint;
 
   @override
@@ -98,20 +96,16 @@ class _AppDropdownFormFieldState<T> extends State<AppDropdownFormField<T>> {
   Future<void> _openSearch() async {
     widget.onTap?.call();
     final field = _fieldKey.currentState;
-    final picked = await showSearchableDropdownDialog<T>(
+    final picked = await _showSearchMenu<T>(
       context: context,
       items: widget.items!,
       selectedValue: field?.value,
-      title: widget.searchTitle ??
-          widget.decoration?.labelText ??
-          widget.decoration?.hintText ??
-          _textOf(widget.hint),
       searchHint: widget.searchHint,
     );
     if (picked == null || !mounted) return;
-    picked.item.onTap?.call();
+    picked.onTap?.call();
     // didChange updates the form field and calls onChanged.
-    _fieldKey.currentState?.didChange(picked.item.value);
+    _fieldKey.currentState?.didChange(picked.value);
   }
 
   @override
@@ -190,7 +184,6 @@ class AppDropdownButton<T> extends StatelessWidget {
     this.borderRadius,
     this.padding,
     this.searchable,
-    this.searchTitle,
     this.searchHint = 'Search…',
   });
 
@@ -220,7 +213,6 @@ class AppDropdownButton<T> extends StatelessWidget {
   final BorderRadius? borderRadius;
   final EdgeInsetsGeometry? padding;
   final bool? searchable;
-  final String? searchTitle;
   final String searchHint;
 
   @override
@@ -259,52 +251,46 @@ class AppDropdownButton<T> extends StatelessWidget {
     return _SearchTapOverlay(
       onTap: () async {
         onTap?.call();
-        final picked = await showSearchableDropdownDialog<T>(
+        final picked = await _showSearchMenu<T>(
           context: context,
           items: items!,
           selectedValue: value,
-          title: searchTitle ?? _textOf(hint),
           searchHint: searchHint,
         );
         if (picked == null) return;
-        picked.item.onTap?.call();
-        onChanged?.call(picked.item.value);
+        picked.onTap?.call();
+        onChanged?.call(picked.value);
       },
       child: button,
     );
   }
 }
 
-/// The item the user picked. Wrapped so a `null`-valued item (e.g. "All")
-/// can be told apart from closing the dialog.
-class SearchableDropdownPick<T> {
-  const SearchableDropdownPick(this.item);
-  final DropdownMenuItem<T> item;
-}
-
-/// Opens the search dialog over [items]. Returns null when dismissed.
-Future<SearchableDropdownPick<T>?> showSearchableDropdownDialog<T>({
+/// Opens the searchable list next to the dropdown that [context] belongs to.
+/// Returns null when closed without picking. The whole item is returned, so a
+/// `null`-valued one (e.g. "All") can be told apart from that.
+Future<DropdownMenuItem<T>?> _showSearchMenu<T>({
   required BuildContext context,
   required List<DropdownMenuItem<T>> items,
+  required String searchHint,
   T? selectedValue,
-  String? title,
-  String searchHint = 'Search…',
-}) {
-  return showDialog<SearchableDropdownPick<T>>(
+}) async {
+  final index = await showAnchoredSearchMenu(
     context: context,
-    builder: (_) => _SearchDialog<T>(
-      title: (title == null || title.trim().isEmpty) ? 'Select' : title,
-      searchHint: searchHint,
-      items: items,
-      selectedValue: selectedValue,
-    ),
+    itemCount: items.length,
+    searchText: (i) => _searchTextOf(items[i]),
+    itemBuilder: (_, i) => items[i].child,
+    isSelected: (i) => items[i].enabled && items[i].value == selectedValue,
+    isEnabled: (i) => items[i].enabled,
+    searchHint: searchHint,
   );
+  return index == null ? null : items[index];
 }
 
 bool _useSearch<T>(bool? searchable, List<DropdownMenuItem<T>>? items) =>
     searchable ?? (items?.length ?? 0) >= kSearchableDropdownThreshold;
 
-/// Sits over the real dropdown so taps open the search dialog instead of the
+/// Sits over the real dropdown so taps open the search list instead of the
 /// Material menu, while the dropdown still draws itself.
 class _SearchTapOverlay extends StatelessWidget {
   const _SearchTapOverlay({required this.onTap, required this.child, this.endInset = 0});
@@ -371,206 +357,4 @@ String _textOf(Widget? widget) {
 String _searchTextOf<T>(DropdownMenuItem<T> item) {
   final text = _textOf(item.child);
   return text.isNotEmpty ? text : (item.value?.toString() ?? '');
-}
-
-class _SearchDialog<T> extends StatefulWidget {
-  const _SearchDialog({
-    required this.title,
-    required this.searchHint,
-    required this.items,
-    this.selectedValue,
-  });
-
-  final String title;
-  final String searchHint;
-  final List<DropdownMenuItem<T>> items;
-  final T? selectedValue;
-
-  @override
-  State<_SearchDialog<T>> createState() => _SearchDialogState<T>();
-}
-
-class _SearchDialogState<T> extends State<_SearchDialog<T>> {
-  final TextEditingController _searchController = TextEditingController();
-  late final List<String> _searchTexts =
-      widget.items.map((i) => _searchTextOf(i).toLowerCase()).toList();
-  late List<int> _visible = List.generate(widget.items.length, (i) => i);
-  String _query = '';
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  void _onQueryChanged(String raw) {
-    final query = raw.trim().toLowerCase();
-    setState(() {
-      _query = query;
-      _visible = [
-        for (var i = 0; i < widget.items.length; i++)
-          if (query.isEmpty || _searchTexts[i].contains(query)) i,
-      ];
-    });
-  }
-
-  void _pick(DropdownMenuItem<T> item) {
-    if (!item.enabled) return;
-    Navigator.pop(context, SearchableDropdownPick<T>(item));
-  }
-
-  /// Enter picks the first enabled match.
-  void _onSubmitted(String _) {
-    for (final i in _visible) {
-      if (widget.items[i].enabled) {
-        _pick(widget.items[i]);
-        return;
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
-      elevation: 8,
-      child: Container(
-        width: 450.w,
-        constraints: BoxConstraints(maxHeight: 550.h),
-        padding: EdgeInsets.all(24.r),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: 18.sp,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF0F172A),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: Icon(Icons.close, size: 20.sp, color: const Color(0xFF64748B)),
-                  tooltip: 'Close search',
-                  onPressed: () => Navigator.pop(context),
-                  constraints: const BoxConstraints(),
-                  padding: EdgeInsets.zero,
-                ),
-              ],
-            ),
-            SizedBox(height: 16.h),
-            TextField(
-              controller: _searchController,
-              autofocus: true,
-              onChanged: _onQueryChanged,
-              onSubmitted: _onSubmitted,
-              style: GoogleFonts.inter(fontSize: 14.sp, color: const Color(0xFF0F172A)),
-              decoration: InputDecoration(
-                hintText: widget.searchHint,
-                hintStyle: GoogleFonts.inter(fontSize: 14.sp, color: const Color(0xFF94A3B8)),
-                prefixIcon: Icon(Icons.search, size: 20.sp, color: const Color(0xFF64748B)),
-                suffixIcon: _query.isNotEmpty
-                    ? IconButton(
-                        icon: Icon(Icons.clear, size: 18.sp, color: const Color(0xFF64748B)),
-                        tooltip: 'Clear search',
-                        onPressed: () {
-                          _searchController.clear();
-                          _onQueryChanged('');
-                        },
-                      )
-                    : null,
-                contentPadding: EdgeInsets.symmetric(vertical: 12.h, horizontal: 16.w),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8.r),
-                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8.r),
-                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8.r),
-                  borderSide: const BorderSide(color: Color(0xFF13B1F2), width: 1.5),
-                ),
-              ),
-            ),
-            SizedBox(height: 16.h),
-            Flexible(
-              child: _visible.isEmpty
-                  ? Padding(
-                      padding: EdgeInsets.symmetric(vertical: 32.h),
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.search_off_outlined, size: 48.r, color: const Color(0xFF94A3B8)),
-                            SizedBox(height: 12.h),
-                            Text(
-                              'No items match your search',
-                              style: GoogleFonts.inter(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF64748B),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: _visible.length,
-                      itemBuilder: (context, index) {
-                        final item = widget.items[_visible[index]];
-                        final isSelected = item.enabled && item.value == widget.selectedValue;
-                        return Container(
-                          margin: EdgeInsets.only(bottom: 4.h),
-                          decoration: BoxDecoration(
-                            color: isSelected ? const Color(0xFFECFDF5) : Colors.transparent,
-                            borderRadius: BorderRadius.circular(8.r),
-                          ),
-                          child: InkWell(
-                            onTap: item.enabled ? () => _pick(item) : null,
-                            borderRadius: BorderRadius.circular(8.r),
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Opacity(
-                                      opacity: item.enabled ? 1 : 0.45,
-                                      child: DefaultTextStyle.merge(
-                                        style: GoogleFonts.inter(
-                                          fontSize: 14.sp,
-                                          color: isSelected
-                                              ? const Color(0xFF059669)
-                                              : const Color(0xFF334155),
-                                          fontWeight:
-                                              isSelected ? FontWeight.w600 : FontWeight.w400,
-                                        ),
-                                        child: item.child,
-                                      ),
-                                    ),
-                                  ),
-                                  if (isSelected)
-                                    Icon(Icons.check_circle, color: const Color(0xFF059669), size: 18.sp),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
