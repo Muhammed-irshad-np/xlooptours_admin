@@ -20,6 +20,8 @@ import '../features/notifications/presentation/providers/notification_provider.d
 import '../features/employee/presentation/providers/employee_provider.dart';
 import '../features/xloop_vault/presentation/providers/vault_provider.dart';
 import 'package:xloop_invoice/core/utils/activity_logger.dart';
+import '../core/widgets/confirm_save_dialog.dart';
+import 'confirm_maintenance_details.dart';
 
 class CompleteFollowUpDialog extends StatefulWidget {
   final VehicleEntity vehicle;
@@ -180,6 +182,24 @@ class _CompleteFollowUpDialogState extends State<CompleteFollowUpDialog> {
 
   Future<void> _saveCompletion() async {
     if (!_formKey.currentState!.validate()) return;
+
+    final confirmed = await showConfirmSaveDialog(
+      context: context,
+      title: 'Confirm Follow-up Completion',
+      entityName:
+          '${widget.vehicle.make} ${widget.vehicle.model} (${widget.vehicle.plateNumber})',
+      sections: [
+        maintenanceConfirmSection(
+          title: widget.record.serviceType ?? 'Follow-up',
+          date: _selectedDate,
+          odometer: _odometerController.text,
+          cost: _costController.text,
+          notes: _notesController.text,
+          files: _pickedFiles.length,
+        ),
+      ],
+    );
+    if (confirmed != true || !mounted) return;
 
     final navigator = Navigator.of(context);
     final notifProvider = context.read<NotificationProvider>();
