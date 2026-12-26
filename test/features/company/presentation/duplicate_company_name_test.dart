@@ -10,6 +10,8 @@ import 'package:xloop_invoice/features/company/domain/usecases/company_usecases.
 import 'package:xloop_invoice/features/company/presentation/providers/company_provider.dart';
 import 'package:xloop_invoice/screens/company_form_screen.dart';
 
+import 'activity_log_fakes.dart';
+
 final _acme = CompanyEntity(
   id: 'c1',
   companyName: 'Acme Travel',
@@ -36,17 +38,20 @@ Future<void> _saveWithName(
   addTearDown(tester.view.reset);
   final repo = _Repository();
   await tester.pumpWidget(
-    ChangeNotifierProvider(
-      create: (_) => CompanyProvider(
-        getCompaniesUseCase: GetCompanies(repo),
-        getCompanyByIdUseCase: GetCompanyById(repo),
-        insertCompanyUseCase: InsertCompany(repo),
-        updateCompanyUseCase: UpdateCompany(repo),
-        deleteCompanyUseCase: DeleteCompany(repo),
-      ),
-      child: ScreenUtilInit(
-        designSize: const Size(1400, 2400),
-        child: MaterialApp(home: CompanyFormScreen(company: company)),
+    MultiProvider(
+      providers: activityLogProviders(),
+      child: ChangeNotifierProvider(
+        create: (_) => CompanyProvider(
+          getCompaniesUseCase: GetCompanies(repo),
+          getCompanyByIdUseCase: GetCompanyById(repo),
+          insertCompanyUseCase: InsertCompany(repo),
+          updateCompanyUseCase: UpdateCompany(repo),
+          deleteCompanyUseCase: DeleteCompany(repo),
+        ),
+        child: ScreenUtilInit(
+          designSize: const Size(1400, 2400),
+          child: MaterialApp(home: CompanyFormScreen(company: company)),
+        ),
       ),
     ),
   );
@@ -57,7 +62,9 @@ Future<void> _saveWithName(
 }
 
 void main() {
-  final warning = find.textContaining('A company with this name already exists');
+  final warning = find.textContaining(
+    'A company with this name already exists',
+  );
   final confirmSave = find.text('Confirm & Save');
 
   testWidgets('a name in use warns, and Go Back stops the save', (t) async {
