@@ -15,9 +15,11 @@ import '../features/vehicle/presentation/providers/vehicle_provider.dart';
 import '../features/vehicle/presentation/providers/odometer_provider.dart';
 import '../features/vehicle/domain/entities/odometer_reading_entity.dart';
 import '../features/vehicle/domain/entities/odometer_policy.dart';
+import '../features/vehicle/domain/similar_maintenance.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
 import '../core/utils/activity_logger.dart';
 import '../core/utils/change_diff_helper.dart';
+import '../core/widgets/duplicate_check.dart';
 import 'searchable_dropdown.dart';
 import '../core/utils/capitalize_first_letter_formatter.dart';
 
@@ -369,6 +371,65 @@ class _AddMaintenanceRecordDialogState
     return type.name;
   }
 
+  /// Asks before saving a service that is already on this vehicle's record, or
+  /// entered twice in this dialog. It only warns: two real jobs can match.
+  Future<bool> _confirmNoDuplicates() async {
+    final provider = context.read<VehicleProvider>();
+    // The list may have records added since this dialog was opened.
+    final vehicle =
+        provider.vehicles
+            .where((v) => v.id == widget.vehicle.id)
+            .firstOrNull ??
+        widget.vehicle;
+    final seen = [...?vehicle.maintenanceHistory];
+
+    for (final entry in _entries) {
+      final type = _resolveTypeName(entry, provider);
+      final workshop = entry.selectedShopName ?? '';
+      // Types tracked by date have no odometer field; the vehicle's own
+      // reading is saved for them.
+      final byDate = provider.maintenanceTypes.any(
+        (t) => t.id == entry.maintenanceTypeId && t.isDateTrigger,
+      );
+      final odometer = byDate
+          ? (widget.vehicle.currentOdometer ?? 0)
+          : (int.tryParse(entry.serviceKmController.text) ?? 0);
+
+      final existing = findSimilarMaintenance(
+        seen,
+        type: type,
+        workshop: workshop,
+        odometer: odometer,
+        date: entry.date,
+      );
+      if (existing != null) {
+        final proceed = await confirmSaveDuplicate(
+          context,
+          title: 'Maintenance already recorded',
+          message:
+              '$type on ${DateFormat('dd MMM yyyy').format(existing.date)}'
+              '${workshop.isEmpty ? '' : ' at $workshop'}, '
+              '${existing.mileage} km'
+              '${existing.cost == null ? '' : ', cost ${existing.cost}'}, '
+              'is already recorded for this vehicle. '
+              'Do you want to add it again?',
+        );
+        if (!proceed || !mounted) return false;
+      }
+
+      seen.add(
+        MaintenanceRecord(
+          date: entry.date,
+          mileage: odometer,
+          cost: double.tryParse(entry.costController.text),
+          serviceProvider: workshop,
+          serviceType: type,
+        ),
+      );
+    }
+    return true;
+  }
+
   Future<void> _saveRecords() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -393,6 +454,8 @@ class _AddMaintenanceRecordDialogState
         return;
       }
     }
+
+    if (!await _confirmNoDuplicates() || !mounted) return;
 
     setState(() {
       _isSaving = true;
