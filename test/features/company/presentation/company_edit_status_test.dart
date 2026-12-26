@@ -20,6 +20,10 @@ class _Repository implements CompanyRepository {
   }
 
   @override
+  Future<Either<Failure, List<CompanyEntity>>> getCompanies() async =>
+      const Right([]);
+
+  @override
   dynamic noSuchMethod(Invocation i) =>
       throw UnimplementedError('${i.memberName}');
 }
