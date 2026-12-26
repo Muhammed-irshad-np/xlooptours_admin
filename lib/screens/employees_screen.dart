@@ -34,6 +34,7 @@ class _EmployeesScreenState extends State<EmployeesScreen>
     with TickerProviderStateMixin {
   List<EmployeeEntity> _allEmployees = [];
   String _searchQuery = '';
+  final TextEditingController _searchController = TextEditingController();
   late TabController _tabController;
   late TabController _driverTabController;
   final List<String> _driverSubTabs = const ['All', 'Internal', 'External'];
@@ -110,6 +111,7 @@ class _EmployeesScreenState extends State<EmployeesScreen>
     _isLoading.dispose();
     _statusFilter.dispose();
     _filteredEmployees.dispose();
+    _searchController.dispose();
 
     super.dispose();
   }
@@ -380,9 +382,24 @@ class _EmployeesScreenState extends State<EmployeesScreen>
                     children: [
                       Expanded(
                         child: TextField(
+                          controller: _searchController,
                           decoration: InputDecoration(
                             hintText: 'Search by name, code, phone...',
                             prefixIcon: const Icon(Icons.search),
+                            suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                              valueListenable: _searchController,
+                              builder: (context, text, _) => text.text.isEmpty
+                                  ? const SizedBox.shrink()
+                                  : IconButton(
+                                      icon: const Icon(Icons.clear),
+                                      tooltip: 'Clear search',
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        _searchQuery = '';
+                                        _filterEmployees();
+                                      },
+                                    ),
+                            ),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12.r),
                             ),
