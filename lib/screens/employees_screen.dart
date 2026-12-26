@@ -450,10 +450,6 @@ class _EmployeesScreenState extends State<EmployeesScreen>
                 ),
               ],
             ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _navigateToForm(null),
-        child: const Icon(Icons.add),
-      ),
     );
   }
 
