@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../features/employee/domain/entities/employee_contact.dart';
 
 import 'package:provider/provider.dart';
+import '../features/employee/domain/duplicate_employee.dart';
 import '../features/employee/domain/entities/employee_documents.dart';
 import '../features/employee/domain/entities/employee_entity.dart';
 import '../features/employee/domain/entities/external_vehicle_info.dart';
@@ -727,12 +728,45 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     return confirmed ?? false;
   }
 
+  /// Stops the save, with a message, when another employee already has this
+  /// phone number and email address. An edit that changes neither is allowed.
+  Future<bool> _isDuplicateEmployee() async {
+    EmployeeEntity? match(Iterable<EmployeeEntity> among, {String? except}) =>
+        findDuplicateEmployee(
+          among,
+          excludeId: except,
+          name: _fullName,
+          countryCode: _primaryCountryCode.value,
+          phone: _phoneController.text,
+          email: _emailController.text,
+        );
+
+    final editing = widget.employee;
+    if (editing != null && match([editing]) != null) return false;
+
+    final provider = context.read<EmployeeProvider>();
+    // Opened from the menu, the list may not have been loaded yet.
+    if (provider.employees.isEmpty) await provider.fetchAllEmployees();
+    final existing = match(provider.employees, except: editing?.id);
+    if (existing == null || !mounted) return false;
+
+    AppSnackBar.showError(
+      context,
+      'This employee already exists: ${existing.fullName}'
+      '${existing.employeeCode == null ? '' : ' (${existing.employeeCode})'} '
+      'has the same phone number and email.',
+    );
+    return true;
+  }
+
   Future<void> _saveEmployee() async {
     if (!validateAndRevealFirstError(_formKey.currentState!)) return;
     if (_isResigned.value && _resignationDate.value == null) {
       AppSnackBar.showError(context, 'Please select the resignation date');
       return;
     }
+    if (await _isDuplicateEmployee()) return;
+    if (!mounted) return;
     if (!await _confirmConversionToExternal()) return;
 
     // Show confirmation dialog with entered details
