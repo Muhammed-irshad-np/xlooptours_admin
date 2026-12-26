@@ -190,12 +190,10 @@ class _MyAppState extends State<MyApp> {
         }
 
         if (!isLoggedIn && !isLoggingIn) {
-          // Remember where the user was so login can send them back there.
-          if (isRoot) return '/login';
-          return Uri(
-            path: '/login',
-            queryParameters: {'from': state.uri.toString()},
-          ).toString();
+          return loginLocation(
+            state.uri,
+            loggedOut: authProvider.hasLoggedOut,
+          );
         }
 
         if (isLoggedIn && (isLoggingIn || isRoot)) {
