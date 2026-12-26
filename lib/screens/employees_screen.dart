@@ -57,7 +57,6 @@ class _EmployeesScreenState extends State<EmployeesScreen>
       'Management',
       'Office',
       'Drivers',
-      'External',
     ]);
     if (_isAdmin) {
       _tabs.add('Master');
@@ -221,8 +220,6 @@ class _EmployeesScreenState extends State<EmployeesScreen>
           // 'All'
           temp = temp.where((e) => e.isDriver).toList();
         }
-      } else if (selectedTab == 'External') {
-        temp = temp.where((e) => e.isExternal).toList();
       }
     }
 
