@@ -25,6 +25,7 @@ import '../core/utils/change_diff_helper.dart';
 import '../core/constants/nationalities.dart';
 import '../widgets/searchable_dropdown.dart';
 import '../core/utils/form_validation_helper.dart';
+import '../core/utils/phone_length.dart';
 import '../core/widgets/confirm_save_dialog.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../features/notifications/presentation/providers/notification_provider.dart';
@@ -1328,8 +1329,9 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               label: 'Mobile No *',
               icon: Icons.phone,
               keyboardType: TextInputType.phone,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'Please enter mobile number' : null,
+              validator: (v) => v!.trim().isEmpty
+                  ? 'Please enter mobile number'
+                  : _primaryPhoneLengthError(v),
             ),
           ),
         ],
@@ -1433,6 +1435,34 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
         ),
       ],
     ];
+  }
+
+  /// A number already on the record is left alone, so an older one with the
+  /// wrong length doesn't block unrelated edits.
+  String? _primaryPhoneLengthError(String number) {
+    final saved = widget.employee;
+    if (saved != null &&
+        saved.phoneNumber == number &&
+        (saved.countryCode ?? '+966') == _primaryCountryCode.value) {
+      return null;
+    }
+    return phoneLengthError(_primaryCountryCode.value, number);
+  }
+
+  /// Same rule for a secondary SIM, which may also be left empty.
+  String? _simLengthError(_ContactEntry entry, String number) {
+    if (number.isEmpty) return null;
+    final unchanged =
+        widget.employee?.contacts.any(
+          (c) =>
+              c.id == entry.id &&
+              c.phoneNumber == number &&
+              c.countryCode == entry.countryCode.value,
+        ) ??
+        false;
+    return unchanged
+        ? null
+        : phoneLengthError(entry.countryCode.value, number);
   }
 
   Widget _buildCountryCodeDropdown() {
@@ -1615,8 +1645,9 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                         label: 'Primary Contact *',
                         icon: Icons.phone,
                         keyboardType: TextInputType.phone,
-                        validator: (v) =>
-                            v!.isEmpty ? 'Please enter phone number' : null,
+                        validator: (v) => v!.isEmpty
+                            ? 'Please enter phone number'
+                            : _primaryPhoneLengthError(v),
                       ),
                     ),
                     SizedBox(width: 16.w),
@@ -2837,6 +2868,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                   label: 'Phone Number',
                   icon: Icons.phone,
                   keyboardType: TextInputType.phone,
+                  validator: (v) => _simLengthError(entry, v!),
                 ),
               ),
             ],
