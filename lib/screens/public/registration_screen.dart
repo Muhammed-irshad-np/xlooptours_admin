@@ -309,10 +309,22 @@ class _RegistrationScreenState extends State<RegistrationScreen>
       if (_company.value!.usesCaseCode && _previewCaseCodes.value.isNotEmpty) {
         final inputCodes = _previewCaseCodes.value;
 
-        // 1. Assign to Customer
         newCustomer = newCustomer.copyWith(assignedCaseCodes: inputCodes);
+      }
 
-        // 2. Update Company with NEW codes
+      // Handle Phone with Country Code
+      newCustomer = newCustomer.copyWith(
+        phone: '${_countryCode.value} ${_phoneController.text.trim()}',
+      );
+
+      if (!mounted) return;
+      await context.read<CustomerProvider>().addCustomer(newCustomer);
+      if (!mounted) return;
+
+      // Add any new codes to the company once the customer is saved, so a
+      // registration that fails offline changes nothing.
+      if (newCustomer.assignedCaseCodes.isNotEmpty) {
+        final inputCodes = newCustomer.assignedCaseCodes;
         final currentCompanyCodes = Set<String>.from(_company.value!.caseCodes);
         bool companyUpdated = false;
 
@@ -332,14 +344,6 @@ class _RegistrationScreenState extends State<RegistrationScreen>
           _company.value = updatedCompany;
         }
       }
-
-      // Handle Phone with Country Code
-      newCustomer = newCustomer.copyWith(
-        phone: '${_countryCode.value} ${_phoneController.text.trim()}',
-      );
-
-      if (!mounted) return;
-      await context.read<CustomerProvider>().addCustomer(newCustomer);
 
       // Create Notification
       final notification = NotificationModel(
