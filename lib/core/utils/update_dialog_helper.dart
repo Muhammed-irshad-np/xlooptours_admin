@@ -1316,29 +1316,19 @@ class UpdateDialogHelper {
                             );
                             return;
                           }
-                          if (mileageController.text.isEmpty ||
-                              int.tryParse(mileageController.text) == null) {
-                            AppSnackBar.showWarning(
-                              context,
-                              'Please enter a valid mileage',
-                            );
-                            return;
-                          }
-
                           // Same rule as Add Maintenance Record: a little below
                           // the last reading is a late bill, far below is a typo.
                           // Too far *above* is judged by the odometer log below,
                           // which holds it for review instead of trusting it.
-                          final lastKm = vehicle.currentOdometer;
-                          final typedKm = int.parse(mileageController.text);
-                          if (lastKm != null &&
-                              lastKm - typedKm >
-                                  OdometerPolicy.maxServiceKmBelowLast) {
+                          final odometerError =
+                              OdometerPolicy.serviceOdometerError(
+                                mileageController.text,
+                                last: vehicle.currentOdometer,
+                              );
+                          if (odometerError != null) {
                             AppSnackBar.showWarning(
                               context,
-                              'Odometer is over '
-                              '${OdometerPolicy.maxServiceKmBelowLast} km below '
-                              'the last reading ($lastKm km)',
+                              'Odometer reading: $odometerError',
                             );
                             return;
                           }
