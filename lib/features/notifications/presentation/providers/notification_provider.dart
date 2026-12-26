@@ -10,6 +10,7 @@ import '../../../../core/usecases/usecase.dart';
 import '../../domain/entities/notification_entity.dart';
 import '../../domain/usecases/notification_usecases.dart';
 import '../../domain/usecases/mark_all_notifications_as_read.dart';
+import '../../domain/utils/alert_urgency.dart';
 import '../../../employee/domain/usecases/get_employee_expiry_alerts_usecase.dart';
 import '../../../vehicle/domain/usecases/get_vehicle_maintenance_alerts_usecase.dart';
 import '../../../vehicle/domain/usecases/get_vehicle_expiry_alerts_usecase.dart';
@@ -34,6 +35,8 @@ class NotificationProvider extends ChangeNotifier {
 
   List<NotificationEntity> _dbNotifications = [];
   List<NotificationEntity> _computedNotifications = [];
+  int _lastRefresh = 0;
+  int _shownRefresh = 0;
   Set<String> _readVirtualIds = {};
   bool _isLoading = false;
   String? _errorMessage;
@@ -92,49 +95,29 @@ class NotificationProvider extends ChangeNotifier {
     );
   }
 
-  /// Extracts an urgency score from a notification message.
-  /// Negative values = expired/overdue (more negative = more overdue).
-  /// Positive values = upcoming (smaller = sooner).
-  /// Returns [double.maxFinite] if no urgency info is found (least urgent).
-  double _extractUrgencyScore(NotificationEntity notification) {
-    final msg = notification.message;
-
-    // "X days ago" → expired, return negative value
-    final daysAgoMatch = RegExp(r'\((\d+)\s+days?\s+ago\)').firstMatch(msg);
-    if (daysAgoMatch != null) {
-      return -int.parse(daysAgoMatch.group(1)!).toDouble();
-    }
-
-    // "X days left" → upcoming, return positive value
-    final daysLeftMatch = RegExp(r'\((\d+)\s+days?\s+left\)').firstMatch(msg);
-    if (daysLeftMatch != null) {
-      return int.parse(daysLeftMatch.group(1)!).toDouble();
-    }
-
-    // "X days overdue" → overdue maintenance (date trigger)
-    final daysOverdueMatch =
-        RegExp(r'(\d+)\s+days?\s+overdue').firstMatch(msg);
-    if (daysOverdueMatch != null) {
-      return -int.parse(daysOverdueMatch.group(1)!).toDouble();
-    }
-
-    // "X km overdue" → overdue maintenance (odometer trigger)
-    final kmOverdueMatch = RegExp(r'(\d+)\s+km\s+overdue').firstMatch(msg);
-    if (kmOverdueMatch != null) {
-      // Normalize km to a comparable scale; use negative for overdue
-      return -int.parse(kmOverdueMatch.group(1)!).toDouble();
-    }
-
-    // Follow-up alerts or unrecognized patterns — treat as moderate urgency
-    return double.maxFinite;
-  }
-
-  void _combineAndSort() {
-    _computedNotifications.sort((a, b) {
-      final scoreA = _extractUrgencyScore(a);
-      final scoreB = _extractUrgencyScore(b);
-      return scoreA.compareTo(scoreB);
+  /// Shows the alerts of one refresh, most urgent first.
+  ///
+  /// Refreshes can overlap (the dashboard and a tracker both start one). Each
+  /// builds its own list and swaps it in whole, so alerts are never doubled,
+  /// and one that started earlier never replaces the result of a later one.
+  void _showAlerts(int refresh, List<_RankedAlert> alerts) {
+    if (refresh < _shownRefresh) return;
+    _shownRefresh = refresh;
+    alerts.sort((a, b) {
+      final byUrgency = a.urgency.compareTo(b.urgency);
+      if (byUrgency != 0) return byUrgency;
+      // Equally urgent alerts keep the same order on every refresh.
+      final byTitle = a.notification.title.compareTo(b.notification.title);
+      if (byTitle != 0) return byTitle;
+      return a.notification.id.compareTo(b.notification.id);
     });
+    _computedNotifications = [
+      for (final alert in alerts)
+        // Read again: it may have been opened while the refresh was running.
+        alert.notification.copyWith(
+          isRead: _readVirtualIds.contains(alert.notification.id),
+        ),
+    ];
     notifyListeners();
   }
 
@@ -148,9 +131,10 @@ class NotificationProvider extends ChangeNotifier {
     VehicleSettingsEntity? vehicleSettings,
     VaultData? vaultData,
   }) async {
-    // Clear previous computed alerts
-    _computedNotifications.clear();
+    final refresh = ++_lastRefresh;
+    final alerts = <_RankedAlert>[];
     await _appendComputedAlerts(
+      alerts,
       vehicles: vehicles,
       maintenanceTypes: maintenanceTypes,
       employees: employees,
@@ -158,10 +142,11 @@ class NotificationProvider extends ChangeNotifier {
       vehicleSettings: vehicleSettings,
       vaultData: vaultData,
     );
-    _combineAndSort();
+    _showAlerts(refresh, alerts);
   }
 
-  Future<void> _appendComputedAlerts({
+  Future<void> _appendComputedAlerts(
+    List<_RankedAlert> alerts, {
     required List<VehicleEntity> vehicles,
     required List<MaintenanceTypeEntity> maintenanceTypes,
     List<EmployeeEntity>? employees,
@@ -182,7 +167,7 @@ class NotificationProvider extends ChangeNotifier {
         final absDays = alert.daysUntilExpiry.abs();
         final expiryDateStr =
             alert.expiryDate.toLocal().toString().split(' ')[0];
-        return NotificationEntity(
+        final notification = NotificationEntity(
           id: id,
           title: isExpired
               ? '${alert.documentType} Expired'
@@ -197,9 +182,10 @@ class NotificationProvider extends ChangeNotifier {
           type: NotificationType.expiry,
           relatedId: alert.employeeId,
         );
+        return _RankedAlert(notification, alert.daysUntilExpiry.toDouble());
       }).toList();
 
-      _computedNotifications.addAll(expiryNotifications);
+      alerts.addAll(expiryNotifications);
 
       // ── Vehicle maintenance alerts ──────────────────────────────────────────
       final maintenanceAlerts = _getVehicleMaintenanceAlerts(
@@ -209,28 +195,42 @@ class NotificationProvider extends ChangeNotifier {
       final maintenanceNotifications = maintenanceAlerts.map((alert) {
         final id =
             'maintenance_${alert.vehicle.id}_${alert.category.replaceAll(' ', '_')}';
+        // Date services are listed some days before they are due.
+        final daysLeft = alert.daysRemaining ?? 0;
+        final daysOverdue = alert.daysOverdue ?? 0;
+        final state = !alert.isDateTrigger || daysOverdue > 0
+            ? 'Overdue'
+            : daysLeft > 0
+                ? 'Due Soon'
+                : 'Due Today';
+        final dueStr = daysOverdue > 0
+            ? '$daysOverdue days overdue'
+            : daysLeft > 0
+                ? '$daysLeft days left'
+                : 'due today';
         final messageStr = alert.isDateTrigger
             ? '${alert.vehicle.make} ${alert.vehicle.model} '
                 '(${alert.vehicle.plateNumber}): due on '
                 '${alert.nextServiceDate != null ? DateFormat('MMM dd, yyyy').format(alert.nextServiceDate!) : 'N/A'} — '
-                '${alert.daysOverdue ?? 0} days overdue'
+                '$dueStr'
             : '${alert.vehicle.make} ${alert.vehicle.model} '
                 '(${alert.vehicle.plateNumber}): last serviced at '
                 '${alert.lastServiceMileage} km, due at ${alert.nextServiceMileage} km — '
                 '${alert.kmOverdue} km overdue (current: ${alert.currentMileage} km)';
 
-        return NotificationEntity(
+        final notification = NotificationEntity(
           id: id,
-          title: '⚠️ ${alert.category} Overdue',
+          title: '⚠️ ${alert.category} $state',
           message: messageStr,
           timestamp: DateTime.now(),
           isRead: _readVirtualIds.contains(id),
           type: NotificationType.expiry, // shows in Action Items section
           relatedId: alert.vehicle.id,
         );
+        return _RankedAlert(notification, AlertUrgency.maintenance(alert));
       }).toList();
 
-      _computedNotifications.addAll(maintenanceNotifications);
+      alerts.addAll(maintenanceNotifications);
 
       // ── Vehicle follow-up alerts ───────────────────────────────────────────
       final followupAlerts = _getVehicleFollowUpAlerts(
@@ -252,7 +252,7 @@ class NotificationProvider extends ChangeNotifier {
           dueStr = 'due at $targetMileage km';
         }
 
-        return NotificationEntity(
+        final notification = NotificationEntity(
           id: id,
           title: '🔧 Revisit Needed: ${alert.vehicle.plateNumber}',
           message: '${alert.vehicle.make} ${alert.vehicle.model}: '
@@ -262,9 +262,10 @@ class NotificationProvider extends ChangeNotifier {
           type: NotificationType.expiry,
           relatedId: alert.vehicle.id,
         );
+        return _RankedAlert(notification, AlertUrgency.followUp(alert));
       }).toList();
 
-      _computedNotifications.addAll(followupNotifications);
+      alerts.addAll(followupNotifications);
 
       // ── Vehicle expiry alerts ──────────────────────────────────────────────
       final vehicleExpiryAlerts = await _getVehicleExpiryAlerts(
@@ -286,7 +287,7 @@ class NotificationProvider extends ChangeNotifier {
             ? ' (held by ${alert.driverName})'
             : '';
 
-        return NotificationEntity(
+        final notification = NotificationEntity(
           id: id,
           title: isExpired
               ? 'Vehicle ${alert.documentType} Expired'
@@ -301,9 +302,10 @@ class NotificationProvider extends ChangeNotifier {
           type: NotificationType.expiry,
           relatedId: alert.vehicleId,
         );
+        return _RankedAlert(notification, alert.daysUntilExpiry.toDouble());
       }).toList();
 
-      _computedNotifications.addAll(vehicleExpiryNotifications);
+      alerts.addAll(vehicleExpiryNotifications);
 
       // ── Vault expiry alerts ────────────────────────────────────────────────
       final vaultAlerts = await _getVaultExpiryAlerts(
@@ -315,7 +317,7 @@ class NotificationProvider extends ChangeNotifier {
         final absDays = alert.daysUntilExpiry.abs();
         final expiryDateStr =
             alert.expiryDate.toLocal().toString().split(' ')[0];
-        return NotificationEntity(
+        final notification = NotificationEntity(
           id: id,
           title: isExpired
               ? 'Company ${alert.documentType} Expired'
@@ -330,9 +332,10 @@ class NotificationProvider extends ChangeNotifier {
           type: NotificationType.expiry,
           relatedId: 'vault', // Generic ID for company vault
         );
+        return _RankedAlert(notification, alert.daysUntilExpiry.toDouble());
       }).toList();
 
-      _computedNotifications.addAll(vaultNotifications);
+      alerts.addAll(vaultNotifications);
     } catch (e) {
       debugPrint('Failed to compute alerts: $e');
     }
@@ -372,7 +375,7 @@ class NotificationProvider extends ChangeNotifier {
         _computedNotifications[index] = _computedNotifications[index].copyWith(
           isRead: true,
         );
-        _combineAndSort();
+        notifyListeners();
       }
       return true;
     }
@@ -416,7 +419,7 @@ class NotificationProvider extends ChangeNotifier {
         return false;
       },
       (_) {
-        _combineAndSort();
+        notifyListeners();
         return true;
       },
     );
@@ -439,4 +442,12 @@ class NotificationProvider extends ChangeNotifier {
     _isLoading = value;
     notifyListeners();
   }
+}
+
+/// An alert with its [AlertUrgency], used only to sort the list.
+class _RankedAlert {
+  final NotificationEntity notification;
+  final double urgency;
+
+  const _RankedAlert(this.notification, this.urgency);
 }
