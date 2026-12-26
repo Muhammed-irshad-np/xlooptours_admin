@@ -362,7 +362,33 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
   Widget build(BuildContext context) {
     return UnsavedChangesGuard(
       fields: _editableFields,
-      child: _buildScaffold(context),
+      child: Theme(
+        data: _withLighterPlaceholders(Theme.of(context)),
+        child: _buildScaffold(context),
+      ),
+    );
+  }
+
+  /// An empty field shows its label in place of the text. In the default
+  /// colour that looked like a filled-in value.
+  ThemeData _withLighterPlaceholders(ThemeData theme) {
+    final placeholder = TextStyle(color: Colors.grey.shade600);
+    return theme.copyWith(
+      inputDecorationTheme: InputDecorationTheme(
+        labelStyle: placeholder,
+        hintStyle: placeholder,
+        // Above a filled or selected field the label keeps its normal look.
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
+          final colors = theme.colorScheme;
+          if (states.contains(WidgetState.error)) {
+            return TextStyle(color: colors.error);
+          }
+          if (states.contains(WidgetState.focused)) {
+            return TextStyle(color: colors.primary);
+          }
+          return TextStyle(color: colors.onSurfaceVariant);
+        }),
+      ),
     );
   }
 
