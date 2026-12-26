@@ -591,30 +591,34 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
             label: 'Phone',
             value: _phoneController.text.trim(),
           ),
-          ConfirmDetailEntry(
-            label: 'Email',
-            value: _emailController.text.trim(),
-          ),
+          // External staff have no fields for these on the form.
+          if (!_isExternal)
+            ConfirmDetailEntry(
+              label: 'Email',
+              value: _emailController.text.trim(),
+            ),
           ConfirmDetailEntry(
             label: 'Nationality',
             value: _nationalityController.text.trim(),
           ),
-          ConfirmDetailEntry(
-            label: 'ID Type',
-            value: _selectedIdType.value,
-          ),
-          ConfirmDetailEntry(
-            label: 'ID Number',
-            value: _idNumberController.text.trim(),
-          ),
-          ConfirmDetailEntry(
-            label: 'Join Date',
-            value: formatDateForConfirmation(_joinDate.value),
-          ),
-          ConfirmDetailEntry(
-            label: 'Date of Birth',
-            value: formatDateForConfirmation(_birthDate.value),
-          ),
+          if (!_isExternal) ...[
+            ConfirmDetailEntry(
+              label: 'ID Type',
+              value: _selectedIdType.value,
+            ),
+            ConfirmDetailEntry(
+              label: 'ID Number',
+              value: _idNumberController.text.trim(),
+            ),
+            ConfirmDetailEntry(
+              label: 'Join Date',
+              value: formatDateForConfirmation(_joinDate.value),
+            ),
+            ConfirmDetailEntry(
+              label: 'Date of Birth',
+              value: formatDateForConfirmation(_birthDate.value),
+            ),
+          ],
           ConfirmDetailEntry(
             label: 'Status',
             value: _isActive.value ? 'Active' : 'Inactive',
