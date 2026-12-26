@@ -1,11 +1,16 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../core/error/exceptions.dart';
+import '../../../../core/utils/network_timeout.dart';
 import '../models/company_model.dart';
 import 'package:flutter/foundation.dart';
 
 abstract class CompanyRemoteDataSource {
   Future<List<CompanyModel>> getCompanies();
   Future<CompanyModel?> getCompanyById(String id);
+
+  /// What still uses the company, e.g. `['customers', 'invoices']`. Empty when
+  /// nothing does and it is safe to delete.
+  Future<List<String>> getCompanyLinks(String id);
   Future<void> insertCompany(CompanyModel company);
   Future<void> updateCompany(CompanyModel company);
   Future<void> deleteCompany(String id);
@@ -81,6 +86,40 @@ class CompanyRemoteDataSourceImpl implements CompanyRemoteDataSource {
       return null;
     } catch (e) {
       throw ServerException('Failed to fetch company by ID: $e');
+    }
+  }
+
+  @override
+  Future<List<String>> getCompanyLinks(String id) async {
+    // Always ask the server: offline, the local copy may hold none of the
+    // linked records and would make the company look safe to delete.
+    Future<bool> linked(String collection, String field) async {
+      final snapshot = await firestore
+          .collection(collection)
+          .where(field, isEqualTo: id)
+          .limit(1)
+          .get(const GetOptions(source: Source.server))
+          .withNetworkTimeout();
+      return snapshot.docs.isNotEmpty;
+    }
+
+    try {
+      final found = await Future.wait([
+        // Customers are stored in 'travelers'.
+        linked('travelers', 'companyId'),
+        linked('invoices', 'companyId'),
+        // Older invoices only have the company under 'customerId'.
+        linked('invoices', 'customerId'),
+      ]);
+      return [
+        if (found[0]) 'customers',
+        if (found[1] || found[2]) 'invoices',
+      ];
+    } on NetworkException {
+      rethrow;
+    } on FirebaseException catch (e) {
+      if (e.code == 'unavailable') throw NetworkException();
+      throw ServerException('Could not check what uses this company: $e');
     }
   }
 
