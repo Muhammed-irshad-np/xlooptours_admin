@@ -3,6 +3,7 @@ import 'package:xloop_invoice/core/utils/app_snack_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:xloop_invoice/features/vehicle/domain/entities/follow_up_order.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_entity.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_documents.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/providers/vehicle_provider.dart';
@@ -242,6 +243,12 @@ class _AllVehiclesMaintenanceHistoryScreenState
 
           return true;
         }).toList();
+
+        if (_selectedFilter == 'Follow-ups') {
+          filteredItems.sort(
+            (a, b) => comparePendingFollowUpsFirst(a.record, b.record),
+          );
+        }
 
         // Calculate pagination
         final totalItems = filteredItems.length;
