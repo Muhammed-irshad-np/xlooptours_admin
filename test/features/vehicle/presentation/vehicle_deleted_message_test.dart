@@ -40,7 +40,7 @@ class _Notifications extends ChangeNotifier implements NotificationProvider {
       const [];
 
   @override
-  dynamic noSuchMethod(Invocation i) => Future<void>.value();
+  dynamic noSuchMethod(Invocation i) => Future<bool>.value(true);
 }
 
 class _Employees extends ChangeNotifier implements EmployeeProvider {
