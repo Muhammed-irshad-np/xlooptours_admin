@@ -18,6 +18,7 @@ import '../features/vehicle/presentation/providers/vehicle_provider.dart';
 import '../features/vehicle/presentation/providers/odometer_provider.dart';
 import '../features/vehicle/presentation/widgets/odometer_entry_dialog.dart';
 import '../features/vehicle/domain/entities/odometer_reading_entity.dart';
+import '../features/vehicle/presentation/widgets/expiry_date_check.dart';
 import '../core/widgets/modern_app_bar.dart';
 import '../widgets/custom_date_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -485,6 +486,35 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
         'Add an expiry date for ${missingExpiry.join(', ')} or remove the attached file.',
       );
       return;
+    }
+
+    final existing = widget.vehicle;
+    for (final (document, current, expiry) in [
+      (
+        'Isthimara',
+        existing?.registration?.expiryDate,
+        _registrationExpiryDate.value,
+      ),
+      (
+        'Insurance',
+        existing?.insurance?.expiryDate,
+        _insuranceExpiryDate.value,
+      ),
+      ('Fahas', existing?.fahas?.expiryDate, _fahasExpiryDate.value),
+      (
+        'Bahrain Insurance',
+        existing?.bahrainInsurance?.expiryDate,
+        _bahrainInsuranceExpiryDate.value,
+      ),
+    ]) {
+      if (expiry == null) continue;
+      final allowed = await checkNotEarlierThanCurrent(
+        context,
+        document: document,
+        current: current,
+        expiry: expiry,
+      );
+      if (!allowed || !mounted) return;
     }
 
     // Show confirmation dialog with entered details
