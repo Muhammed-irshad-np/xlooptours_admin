@@ -296,14 +296,35 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
   }
 
   void _addCaseCode() {
-    final code = _newCaseCodeController.text.trim();
-    if (code.isNotEmpty) {
-      if (!_assignedCaseCodes.value.contains(code)) {
-        _assignedCaseCodes.value = [..._assignedCaseCodes.value, code];
-        _newCaseCodeController.clear();
-      } else {
-        _newCaseCodeController.clear();
-      }
+    final typed = _newCaseCodeController.text.trim();
+    if (typed.isEmpty) return;
+
+    bool matches(String code) => code.toLowerCase() == typed.toLowerCase();
+
+    if (_assignedCaseCodes.value.any(matches)) {
+      // The text stays so the user can see and correct what they typed.
+      AppSnackBar.showWarning(
+        context,
+        'Case code $typed is already assigned to this customer.',
+      );
+      return;
+    }
+
+    // Reuse the company's own spelling instead of adding a second version.
+    final existing = _selectedCompany.value?.caseCodes
+        .where(matches)
+        .firstOrNull;
+    _assignedCaseCodes.value = [
+      ..._assignedCaseCodes.value,
+      existing ?? typed,
+    ];
+    _newCaseCodeController.clear();
+    if (existing != null) {
+      AppSnackBar.showWarning(
+        context,
+        'Case code $existing already exists for this company, so it was '
+        'selected in the list.',
+      );
     }
   }
 
