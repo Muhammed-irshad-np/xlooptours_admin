@@ -9,6 +9,7 @@ import 'package:xloop_invoice/features/vehicle/domain/usecases/get_vehicle_follo
 import 'package:xloop_invoice/features/vehicle/presentation/providers/vehicle_provider.dart';
 import 'package:xloop_invoice/injection_container.dart';
 import 'package:xloop_invoice/core/widgets/modern_app_bar.dart';
+import 'package:xloop_invoice/core/widgets/scroll_arrows_row.dart';
 import 'package:provider/provider.dart';
 import 'package:xloop_invoice/widgets/add_maintenance_record_dialog.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/widgets/maintenance_extension_dialog.dart';
@@ -310,81 +311,77 @@ class _VehicleExpiryTrackerScreenState
               ),
             ),
             SizedBox(height: 10.h),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              child: Row(
-                children: _subMaintenanceTypes.map((subType) {
-                  final isSelected = _selectedSubMaintenanceType == subType;
-                  int count = 0;
-                  if (subType == 'All Maintenance') {
-                    count = _allMaintenanceAlerts.length;
-                  } else {
-                    count = _allMaintenanceAlerts
-                        .where((a) => a.category == subType)
-                        .length;
-                  }
+            ScrollArrowsRow(
+              children: _subMaintenanceTypes.map((subType) {
+                final isSelected = _selectedSubMaintenanceType == subType;
+                int count = 0;
+                if (subType == 'All Maintenance') {
+                  count = _allMaintenanceAlerts.length;
+                } else {
+                  count = _allMaintenanceAlerts
+                      .where((a) => a.category == subType)
+                      .length;
+                }
 
-                  return Padding(
-                    padding: EdgeInsets.only(right: 8.w),
-                    child: ChoiceChip(
-                      label: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(subType),
-                          if (count > 0) ...[
-                            SizedBox(width: 6.w),
-                            Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 6.w,
-                                vertical: 2.h,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? Colors.white.withOpacity(0.2)
-                                    : _DT.brand.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(12.r),
-                              ),
-                              child: Text(
-                                count.toString(),
-                                style: GoogleFonts.inter(
-                                  fontSize: 10.sp,
-                                  fontWeight: FontWeight.bold,
-                                  color: isSelected ? Colors.white : _DT.brand,
-                                ),
+                return Padding(
+                  padding: EdgeInsets.only(right: 8.w),
+                  child: ChoiceChip(
+                    label: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(subType),
+                        if (count > 0) ...[
+                          SizedBox(width: 6.w),
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 6.w,
+                              vertical: 2.h,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? Colors.white.withOpacity(0.2)
+                                  : _DT.brand.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(12.r),
+                            ),
+                            child: Text(
+                              count.toString(),
+                              style: GoogleFonts.inter(
+                                fontSize: 10.sp,
+                                fontWeight: FontWeight.bold,
+                                color: isSelected ? Colors.white : _DT.brand,
                               ),
                             ),
-                          ],
+                          ),
                         ],
-                      ),
-                      selected: isSelected,
-                      onSelected: (selected) {
-                        if (selected) {
-                          setState(() {
-                            _selectedSubMaintenanceType = subType;
-                            _filterAlerts();
-                          });
-                        }
-                      },
-                      backgroundColor: Colors.white,
-                      selectedColor: _DT.brand,
-                      labelStyle: GoogleFonts.inter(
-                        color: isSelected ? Colors.white : _DT.textSecondary,
-                        fontWeight: isSelected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        fontSize: 12.sp,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20.r),
-                        side: BorderSide(
-                          color: isSelected ? _DT.brand : _DT.border,
-                        ),
+                      ],
+                    ),
+                    selected: isSelected,
+                    onSelected: (selected) {
+                      if (selected) {
+                        setState(() {
+                          _selectedSubMaintenanceType = subType;
+                          _filterAlerts();
+                        });
+                      }
+                    },
+                    backgroundColor: Colors.white,
+                    selectedColor: _DT.brand,
+                    labelStyle: GoogleFonts.inter(
+                      color: isSelected ? Colors.white : _DT.textSecondary,
+                      fontWeight: isSelected
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      fontSize: 12.sp,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20.r),
+                      side: BorderSide(
+                        color: isSelected ? _DT.brand : _DT.border,
                       ),
                     ),
-                  );
-                }).toList(),
-              ),
+                  ),
+                );
+              }).toList(),
             ),
           ],
         ],
