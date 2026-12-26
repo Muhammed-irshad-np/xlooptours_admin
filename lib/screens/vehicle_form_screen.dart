@@ -26,6 +26,7 @@ import 'document_viewer_screen.dart';
 import '../core/utils/activity_logger.dart';
 import '../core/utils/change_diff_helper.dart';
 import '../core/widgets/confirm_save_dialog.dart';
+import '../core/widgets/duplicate_check.dart';
 import '../core/constants/vehicle_types.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 
@@ -454,6 +455,25 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
         VehicleDocument(expiryDate: expiryDate, attachmentUrl: attachmentUrl);
   }
 
+  /// The other vehicle already using the typed plate number, if any. Editing a
+  /// vehicle without changing its plate is never stopped.
+  Future<VehicleEntity?> _vehicleWithSamePlate() async {
+    final plate = compactCode(_plateNumberController.text);
+    final editing = widget.vehicle;
+    if (editing != null && compactCode(editing.plateNumber) == plate) {
+      return null;
+    }
+
+    final provider = context.read<VehicleProvider>();
+    // Opened straight from its link, the list has not been loaded yet.
+    if (provider.vehicles.isEmpty) await provider.fetchAllVehicles();
+    return provider.vehicles
+        .where(
+          (v) => v.id != editing?.id && compactCode(v.plateNumber) == plate,
+        )
+        .firstOrNull;
+  }
+
   Future<void> _saveVehicle() async {
     if (!_formKey.currentState!.validate()) {
       // Scroll to and focus the first invalid field
@@ -482,6 +502,17 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
       AppSnackBar.showError(
         context,
         'Add an expiry date for ${missingExpiry.join(', ')} or remove the attached file.',
+      );
+      return;
+    }
+
+    final registered = await _vehicleWithSamePlate();
+    if (!mounted) return;
+    if (registered != null) {
+      AppSnackBar.showError(
+        context,
+        'This vehicle is already registered: ${registered.make} '
+        '${registered.model} has plate number ${registered.plateNumber}.',
       );
       return;
     }
