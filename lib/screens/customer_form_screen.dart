@@ -12,6 +12,7 @@ import '../core/utils/activity_logger.dart';
 import '../core/utils/change_diff_helper.dart';
 import '../core/utils/phone_parts.dart';
 import '../core/widgets/confirm_save_dialog.dart';
+import '../core/widgets/duplicate_check.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../core/utils/capitalize_first_letter_formatter.dart';
 
@@ -141,8 +142,42 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
     super.dispose();
   }
 
+  /// Asks before saving a customer whose name and phone number both match
+  /// another customer. Editing without changing either never asks.
+  Future<bool> _confirmNotDuplicate() async {
+    final name = _nameController.text;
+    final phone = compactCode('$_countryCode ${_phoneController.text}');
+    bool matches(CustomerEntity c) =>
+        sameText(c.name, name) && compactCode(c.phone) == phone;
+
+    final editing = widget.customer;
+    if (editing != null && matches(editing)) return true;
+
+    final provider = context.read<CustomerProvider>();
+    // Opened straight from its link, the list has not been loaded yet.
+    if (provider.customers.isEmpty) await provider.fetchAllCustomers();
+    if (!mounted) return false;
+
+    final existing = provider.customers
+        .where((c) => c.id != editing?.id && matches(c))
+        .firstOrNull;
+    if (existing == null) return true;
+
+    final company = existing.companyName;
+    return confirmSaveDuplicate(
+      context,
+      title: 'Customer already exists',
+      message:
+          '${existing.name} (${existing.phone})'
+          '${company == null || company.isEmpty ? '' : ' from $company'} '
+          'is already a customer. Do you want to continue?',
+    );
+  }
+
   Future<void> _saveCustomer() async {
     if (_formKey.currentState!.validate() && !_isSaving.value) {
+      if (!await _confirmNotDuplicate() || !mounted) return;
+
       // Show confirmation dialog with entered details
       final sections = <ConfirmDetailSection>[
         ConfirmDetailSection(
