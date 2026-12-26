@@ -126,9 +126,20 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
       final vehicleProvider = context.read<VehicleProvider>();
       final vehicle = vehicleProvider.vehicles.firstWhere((v) => v.id == id);
       
-      await vehicleProvider.deleteVehicle(id);
-      
+      try {
+        await vehicleProvider.deleteVehicle(id);
+      } catch (e) {
+        if (mounted) {
+          AppSnackBar.showError(context, 'The vehicle was not deleted: $e');
+        }
+        return;
+      }
+
       if (mounted) {
+        AppSnackBar.showSuccess(
+          context,
+          'Vehicle detail for ${vehicle.make} ${vehicle.model} deleted successfully.',
+        );
         await ActivityLogger.log(
           context,
           title: 'Vehicle Deleted',
