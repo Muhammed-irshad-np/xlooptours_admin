@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:xloop_invoice/features/vehicle/data/models/vehicle_settings_model.dart';
 
 import '../../../../core/utils/network_timeout.dart';
+import '../../../../core/utils/online_write.dart';
 import '../../domain/entities/maintenance_service_type.dart';
 import '../../domain/entities/vehicle_entity.dart';
 import '../models/vehicle_model.dart';
@@ -75,10 +76,8 @@ class VehicleRemoteDataSourceImpl implements VehicleRemoteDataSource {
 
   @override
   Future<void> insertVehicle(VehicleModel vehicle) async {
-    await firestore
-        .collection('vehicles')
-        .doc(vehicle.id)
-        .set(vehicle.toJson());
+    final ref = firestore.collection('vehicles').doc(vehicle.id);
+    await writeOnline(firestore, (txn) => txn.set(ref, vehicle.toJson()));
   }
 
   @override
@@ -96,7 +95,8 @@ class VehicleRemoteDataSourceImpl implements VehicleRemoteDataSource {
     vehicleData.remove('maintenanceHistory');
     vehicleData.remove('maintenance');
 
-    await firestore.collection('vehicles').doc(vehicle.id).update(vehicleData);
+    final ref = firestore.collection('vehicles').doc(vehicle.id);
+    await writeOnline(firestore, (txn) => txn.update(ref, vehicleData));
   }
 
   @override
@@ -202,18 +202,18 @@ class VehicleRemoteDataSourceImpl implements VehicleRemoteDataSource {
     final metadata = SettableMetadata(contentType: _getMimeType(ext));
 
     if (kIsWeb) {
-      await trackUpload(
+      await awaitUpload(
         storageRef.putData(await file.readAsBytes(), metadata),
         label: file.name,
       );
     } else {
-      await trackUpload(
+      await awaitUpload(
         storageRef.putFile(File(file.path), metadata),
         label: file.name,
       );
     }
 
-    return await storageRef.getDownloadURL();
+    return await storageRef.getDownloadURL().withNetworkTimeout();
   }
 
   @override

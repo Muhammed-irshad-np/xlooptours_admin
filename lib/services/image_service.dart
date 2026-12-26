@@ -1,8 +1,8 @@
 import 'dart:io';
 import 'package:firebase_storage/firebase_storage.dart';
-import 'package:xloop_invoice/core/utils/upload_progress.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:xloop_invoice/core/utils/network_timeout.dart';
 
 class ImageService {
   static final ImageService instance = ImageService._init();
@@ -54,7 +54,6 @@ class ImageService {
         task = ref.putFile(File(file.path), metadata);
       }
 
-      UploadProgressTracker.instance.track(task, label: 'vehicle image');
       task.snapshotEvents.listen((TaskSnapshot snapshot) {
         final progress = snapshot.bytesTransferred / snapshot.totalBytes;
         debugPrint('ImageService: Progress $progress');
@@ -63,10 +62,10 @@ class ImageService {
         }
       });
 
-      await task.timeout(const Duration(minutes: 2));
+      await awaitUpload(task, label: 'vehicle image');
 
       debugPrint('ImageService: Upload complete, getting URL...');
-      final downloadUrl = await ref.getDownloadURL();
+      final downloadUrl = await ref.getDownloadURL().withNetworkTimeout();
       debugPrint('ImageService: URL retrieved: $downloadUrl');
       return downloadUrl;
     } catch (e) {
