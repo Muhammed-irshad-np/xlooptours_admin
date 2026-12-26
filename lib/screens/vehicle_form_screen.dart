@@ -917,6 +917,11 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
             'The vehicle was saved without the new file'
             '${_failedUploads.length == 1 ? '' : 's'}.',
           );
+        } else {
+          AppSnackBar.showSuccess(
+            context,
+            'Vehicle details saved successfully.',
+          );
         }
       }
     } on NetworkException {
