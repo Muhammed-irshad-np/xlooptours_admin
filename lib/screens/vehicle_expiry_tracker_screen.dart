@@ -5,6 +5,7 @@ import 'package:xloop_invoice/features/employee/presentation/providers/employee_
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:xloop_invoice/features/notifications/domain/utils/alert_urgency.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_expiry_alert.dart';
 import 'package:xloop_invoice/features/vehicle/domain/usecases/get_vehicle_expiry_alerts_usecase.dart';
 import 'package:xloop_invoice/features/vehicle/domain/usecases/get_vehicle_maintenance_alerts_usecase.dart';
@@ -147,30 +148,15 @@ class _VehicleExpiryTrackerScreenState
 
     // Sort logic
     _filteredAlerts.sort((a, b) {
-      int scoreA = _getScore(a);
-      int scoreB = _getScore(b);
-      return scoreA.compareTo(scoreB);
+      return _getScore(a).compareTo(_getScore(b));
     });
   }
 
-  int _getScore(dynamic alert) {
-    if (alert is VehicleExpiryAlert) {
-      return alert
-          .daysUntilExpiry; // Lower is more urgent (or negative for expired)
-    } else if (alert is VehicleMaintenanceAlert) {
-      return -alert
-          .kmOverdue; // Positive kmOverdue becomes negative (more urgent)
-    } else if (alert is VehicleFollowUpAlert) {
-      // Prioritize past due dates, then closer dates
-      if (alert.nextServiceDate != null) {
-        final _now = DateTime.now();
-        final today = DateTime(_now.year, _now.month, _now.day);
-        return alert.nextServiceDate!.difference(today).inDays;
-      }
-      final dueKm = alert.nextServiceMileage ?? 0;
-      if (dueKm > 0) return dueKm - (alert.currentMileage ?? 0);
-      return 0; // Default to urgent if no date
-    }
+  /// Same order as the dashboard alerts: see [AlertUrgency].
+  double _getScore(dynamic alert) {
+    if (alert is VehicleExpiryAlert) return alert.daysUntilExpiry.toDouble();
+    if (alert is VehicleMaintenanceAlert) return AlertUrgency.maintenance(alert);
+    if (alert is VehicleFollowUpAlert) return AlertUrgency.followUp(alert);
     return 0;
   }
 
