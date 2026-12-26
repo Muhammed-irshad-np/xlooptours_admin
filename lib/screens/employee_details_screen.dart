@@ -311,7 +311,11 @@ class EmployeeDetailsScreen extends StatelessWidget {
           Icons.logout,
           Colors.red,
         ),
-    ].where((f) => f.$2.isNotEmpty).toList();
+    ];
+    // Office staff and internal drivers show every row, so a missing
+    // Nationality or ID Number is noticed. External staff rarely have them.
+    if (employee.isExternal) fields.removeWhere((f) => f.$2.isEmpty);
+    String orNA(String value) => value.isEmpty ? 'N/A' : value;
 
     return Card(
       elevation: 2,
@@ -325,7 +329,7 @@ class EmployeeDetailsScreen extends StatelessWidget {
             if (!employee.isExternal)
               _buildDetailRow(
                 'Email',
-                employee.email,
+                orNA(employee.email),
                 Icons.email,
                 color: Colors.red,
               ),
@@ -342,7 +346,12 @@ class EmployeeDetailsScreen extends StatelessWidget {
                       .map(
                         (f) => SizedBox(
                           width: itemWidth,
-                          child: _buildDetailRow(f.$1, f.$2, f.$3, color: f.$4),
+                          child: _buildDetailRow(
+                            f.$1,
+                            orNA(f.$2),
+                            f.$3,
+                            color: f.$4,
+                          ),
                         ),
                       )
                       .toList(),
