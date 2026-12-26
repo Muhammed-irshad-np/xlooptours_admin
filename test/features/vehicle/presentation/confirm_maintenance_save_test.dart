@@ -7,6 +7,11 @@ import 'package:xloop_invoice/features/auth/domain/entities/user_entity.dart';
 import 'package:xloop_invoice/features/auth/presentation/providers/auth_provider.dart';
 import 'package:xloop_invoice/features/employee/domain/entities/employee_entity.dart';
 import 'package:xloop_invoice/features/employee/presentation/providers/employee_provider.dart';
+import 'package:xloop_invoice/features/finance/domain/entities/expense_category_entity.dart';
+import 'package:xloop_invoice/features/finance/domain/entities/finance_policy_entity.dart';
+import 'package:xloop_invoice/features/finance/domain/entities/fund_account_entity.dart';
+import 'package:xloop_invoice/features/finance/presentation/providers/finance_provider.dart';
+import 'package:xloop_invoice/features/finance/presentation/providers/fund_account_provider.dart';
 import 'package:xloop_invoice/features/notifications/presentation/providers/notification_provider.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/maintenance_type_entity.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/shop_entity.dart';
@@ -80,6 +85,31 @@ class _Notifications extends ChangeNotifier implements NotificationProvider {
   dynamic noSuchMethod(Invocation i) => null;
 }
 
+class _Finance extends ChangeNotifier implements FinanceProvider {
+  @override
+  List<ExpenseCategoryEntity> get categories => const [];
+
+  @override
+  FinancePolicyEntity get policy => const FinancePolicyEntity();
+
+  @override
+  dynamic noSuchMethod(Invocation i) =>
+      i.memberName == #isPolicyLoaded ? true : Future<void>.value();
+}
+
+class _FundAccounts extends ChangeNotifier implements FundAccountProvider {
+  @override
+  List<FundAccountEntity> get accounts => const [];
+
+  @override
+  List<FundAccountEntity> get activeAccounts => const [];
+
+  @override
+  dynamic noSuchMethod(Invocation i) => i.memberName == #visibleAccountsFor
+      ? const <FundAccountEntity>[]
+      : Future<void>.value();
+}
+
 Future<_Vehicles> _pump(WidgetTester tester, Widget dialog) async {
   GoogleFonts.config.allowRuntimeFetching = false;
   tester.view.physicalSize = const Size(1440, 1400);
@@ -95,6 +125,10 @@ Future<_Vehicles> _pump(WidgetTester tester, Widget dialog) async {
         ChangeNotifierProvider<VehicleProvider>.value(value: vehicles),
         ChangeNotifierProvider<AuthProvider>(create: (_) => _Auth()),
         ChangeNotifierProvider<EmployeeProvider>(create: (_) => _Employees()),
+        ChangeNotifierProvider<FinanceProvider>(create: (_) => _Finance()),
+        ChangeNotifierProvider<FundAccountProvider>(
+          create: (_) => _FundAccounts(),
+        ),
         ChangeNotifierProvider<OdometerProvider>(create: (_) => _Odometer()),
         ChangeNotifierProvider<NotificationProvider>(
           create: (_) => _Notifications(),
