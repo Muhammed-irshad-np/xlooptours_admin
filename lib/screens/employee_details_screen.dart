@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -133,6 +135,9 @@ class EmployeeDetailsScreen extends StatelessWidget {
                     (employee.imageUrl != null && employee.imageUrl!.isNotEmpty)
                     ? CachedNetworkImage(
                         imageUrl: employee.imageUrl!,
+                        // Drawn from the downloaded bytes. The default keeps a browser image
+                        // that some Flutter versions paint black when it is shown again.
+                        imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
                         fit: BoxFit.cover,
                         placeholder: (context, url) => const Center(
                           child: CircularProgressIndicator(strokeWidth: 3),

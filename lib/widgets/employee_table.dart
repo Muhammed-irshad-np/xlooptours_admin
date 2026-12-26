@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:intl/intl.dart';
@@ -360,6 +362,9 @@ class _EmployeeTableState extends State<EmployeeTable> {
             // filters, dialogs, paging), leaving an empty circle.
             ? CachedNetworkImage(
                 imageUrl: employee.imageUrl!,
+                // Drawn from the downloaded bytes. The default keeps a browser image
+                // that some Flutter versions paint black when it is shown again.
+                imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
                 fit: BoxFit.cover,
                 width: size,
                 height: size,
