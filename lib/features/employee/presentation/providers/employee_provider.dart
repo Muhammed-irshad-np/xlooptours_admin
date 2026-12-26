@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 import '../../domain/entities/document_renewal_entity.dart';
+import '../../domain/employee_order.dart';
 import '../../domain/entities/employee_entity.dart';
 import '../../domain/usecases/ensure_employee_codes_usecase.dart';
 import '../../domain/usecases/delete_employee_usecase.dart';
@@ -84,7 +85,8 @@ class EmployeeProvider with ChangeNotifier {
           fetchedEmployees.any((e) => e.employeeCode == null)) {
         fetchedEmployees = await _ensureEmployeeCodes(fetchedEmployees);
       }
-      _employees = List<EmployeeEntity>.from(fetchedEmployees);
+      _employees = List<EmployeeEntity>.from(fetchedEmployees)
+        ..sort(compareEmployeesByName);
     } catch (e) {
       _error = e.toString();
       debugPrint('Error fetching employees: $e');
@@ -120,7 +122,7 @@ class EmployeeProvider with ChangeNotifier {
       final code = await insertEmployeeUseCase(employee);
       final saved = employee.copyWith(employeeCode: code);
       _employees.add(saved);
-      _employees.sort((a, b) => a.fullName.compareTo(b.fullName));
+      _employees.sort(compareEmployeesByName);
       return saved;
     } catch (e) {
       _error = e.toString();
@@ -161,7 +163,7 @@ class EmployeeProvider with ChangeNotifier {
       await updateEmployeeUseCase(employee, renewals: renewals);
       if (index != -1) {
         _employees[index] = employee;
-        _employees.sort((a, b) => a.fullName.compareTo(b.fullName));
+        _employees.sort(compareEmployeesByName);
       }
       final cached = _renewals[employee.id];
       if (cached != null && renewals.isNotEmpty) {
