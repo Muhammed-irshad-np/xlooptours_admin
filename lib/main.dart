@@ -55,6 +55,7 @@ import 'screens/public/under_maintenance_screen.dart';
 // import 'screens/vehicles_screen.dart'; // Removed unused import
 import 'screens/vehicle_form_screen.dart'; // Added
 import 'screens/expiries_list_screen.dart';
+import 'screens/home_pages.dart';
 import 'features/feedback/presentation/pages/feedback_form_screen.dart';
 
 void main() async {
@@ -216,6 +217,7 @@ class _MyAppState extends State<MyApp> {
           path: '/home',
           builder: (context, state) =>
               AdminLayout(tab: state.uri.queryParameters['tab']),
+          routes: homePageRoutes(currentUser: () => di.sl<AuthProvider>().user),
         ),
         GoRoute(
           path: '/invoice',
