@@ -360,6 +360,11 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
       _employmentType.value = widget.initialEmploymentType!;
     }
 
+    // Some records have the Iqama number only as their ID Number.
+    if (_selectedIdType.value == 'Iqama' &&
+        _iqamaNumberController.text.isEmpty) {
+      _iqamaNumberController.text = _idNumberController.text;
+    }
     _lastSyncedIdNumber = _idNumberController.text;
     _idNumberController.addListener(_syncIqamaNumber);
     _selectedIdType.addListener(_syncIqamaNumber);
@@ -770,6 +775,31 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     return true;
   }
 
+  /// The first document with a number but no expiry date. Documents are only
+  /// saved with both, so the number used to be lost without a word.
+  String? _numberWithoutExpiry() {
+    final documents = [
+      // An Iqama number that is also the ID Number is saved there.
+      if (_iqamaNumberController.text.trim() != _idNumberController.text.trim())
+        ('Iqama', _iqamaNumberController, _iqamaExpiryDate),
+      (
+        'Bahrain residence',
+        _bahrainResidenceNumberController,
+        _bahrainResidenceExpiryDate,
+      ),
+      ('passport', _passportNumberController, _passportExpiryDate),
+      ('Saudi visa', _saudiVisaNumberController, _saudiVisaExpiryDate),
+      ('Bahrain visa', _bahrainVisaNumberController, _bahrainVisaExpiryDate),
+      ('Dubai visa', _dubaiVisaNumberController, _dubaiVisaExpiryDate),
+      ('Qatar visa', _qatarVisaNumberController, _qatarVisaExpiryDate),
+      ('driving license', _licenseNumberController, _licenseExpiryDate),
+    ];
+    for (final (name, number, expiry) in documents) {
+      if (number.text.trim().isNotEmpty && expiry.value == null) return name;
+    }
+    return null;
+  }
+
   Future<void> _saveEmployee() async {
     if (!validateAndRevealFirstError(_formKey.currentState!)) return;
     if (_isResigned.value && _resignationDate.value == null) {
@@ -796,6 +826,15 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
         AppSnackBar.showError(context, 'Please add: ${missing.join(', ')}');
         return;
       }
+    }
+    final incomplete = _isExternal ? null : _numberWithoutExpiry();
+    if (incomplete != null) {
+      AppSnackBar.showError(
+        context,
+        'Add the $incomplete expiry date. The number cannot be saved '
+        'without it.',
+      );
+      return;
     }
     if (await _isDuplicateEmployee()) return;
     if (!mounted) return;
