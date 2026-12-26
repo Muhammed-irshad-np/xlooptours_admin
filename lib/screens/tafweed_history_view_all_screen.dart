@@ -103,7 +103,9 @@ class TafweedHistoryViewAllScreen extends StatelessWidget {
   Widget _buildHistoryCard(_GenericTafweedEntry entry) {
     final _now = DateTime.now();
     final now = DateTime(_now.year, _now.month, _now.day);
-    final isExpired = entry.record.expiryDate.isBefore(now);
+    // Only an authorization still in use can need attention. One that was
+    // replaced or cancelled is history, whatever its date.
+    final isExpired = entry.isActive && entry.record.expiryDate.isBefore(now);
 
     final Color statusColor;
     final String statusLabel;
