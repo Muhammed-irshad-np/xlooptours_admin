@@ -107,6 +107,10 @@ class _RegistrationScreenState extends State<RegistrationScreen>
     },
     'submit_application': {'en': 'SUBMIT APPLICATION', 'ar': 'تقديم الطلب'},
     'required': {'en': 'Required', 'ar': 'مطلوب'},
+    'case_code_added': {
+      'en': 'This case code has already been added.',
+      'ar': 'تمت إضافة رمز الحالة هذا بالفعل.',
+    },
     'email': {'en': 'Email', 'ar': 'البريد الإلكتروني'},
     'error_registering': {
       'en': 'Error registering: ',
@@ -238,7 +242,9 @@ class _RegistrationScreenState extends State<RegistrationScreen>
     }
   }
 
-  void _addCaseCode() {
+  /// Adds the typed case code. [warn] says so when it is already on the list;
+  /// submitting the form also adds a code left in the field, without that.
+  void _addCaseCode({bool warn = true}) {
     final code = _caseCodeController.text.trim();
     if (code.isNotEmpty) {
       if (!_previewCaseCodes.value.contains(code)) {
@@ -248,8 +254,8 @@ class _RegistrationScreenState extends State<RegistrationScreen>
         _searchCaseCodeController.clear();
         _caseCodeQuery.value = '';
       } else {
-        // Optionally show a message if code already exists
         _caseCodeController.clear();
+        if (warn) AppSnackBar.showWarning(context, _tr('case_code_added'));
       }
     }
   }
@@ -286,7 +292,7 @@ class _RegistrationScreenState extends State<RegistrationScreen>
 
   Future<void> _submitForm() async {
     // Auto-save any pending case code
-    _addCaseCode();
+    _addCaseCode(warn: false);
 
     if (!_formKey.currentState!.validate()) return;
     if (_company.value == null) return;
@@ -1877,6 +1883,9 @@ class _RegistrationScreenState extends State<RegistrationScreen>
   }
 
   Widget _buildCaseCodeChips() {
+    // The phone form is on a dark photo, the desktop form on white, where
+    // white chips could not be seen.
+    final color = _isMobileFormOpen.value ? Colors.white : _darkNavy;
     final query = _caseCodeQuery.value;
     final filteredCodes = _previewCaseCodes.value
         .where((code) => code.toLowerCase().contains(query.toLowerCase()))
@@ -1907,7 +1916,7 @@ class _RegistrationScreenState extends State<RegistrationScreen>
             child: Text(
               'No matching case codes found.',
               style: GoogleFonts.notoSans(
-                color: Colors.white70,
+                color: color.withOpacity(0.7),
                 fontSize: 14.sp,
                 fontStyle: FontStyle.italic,
               ),
@@ -1921,9 +1930,9 @@ class _RegistrationScreenState extends State<RegistrationScreen>
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.15),
+                  color: color.withOpacity(_isMobileFormOpen.value ? 0.15 : 0.08),
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.white.withOpacity(0.4)),
+                  border: Border.all(color: color.withOpacity(0.4)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -1933,13 +1942,13 @@ class _RegistrationScreenState extends State<RegistrationScreen>
                       style: GoogleFonts.notoSans(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                        color: color,
                       ),
                     ),
                     const SizedBox(width: 4),
                     GestureDetector(
                       onTap: () => _removeCaseCode(code),
-                      child: const Icon(Icons.close, size: 14, color: Colors.white),
+                      child: Icon(Icons.close, size: 14, color: color),
                     ),
                   ],
                 ),
