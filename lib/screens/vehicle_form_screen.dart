@@ -859,6 +859,7 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
 
       if (mounted) {
         context.pop(true);
+        AppSnackBar.showSuccess(context, 'Vehicle details saved successfully.');
       }
     } catch (e) {
       debugPrint('Error saving vehicle: $e');
