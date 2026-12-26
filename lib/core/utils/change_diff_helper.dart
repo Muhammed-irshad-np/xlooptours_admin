@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import 'package:xloop_invoice/features/company/domain/entities/company_entity.dart';
 import 'package:xloop_invoice/features/customer/domain/entities/customer_entity.dart';
 import 'package:xloop_invoice/features/employee/domain/entities/employee_entity.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_entity.dart';
@@ -190,21 +191,89 @@ class ChangeDiffHelper {
     _addIfChanged(changes, 'Email', oldC.email, newC.email);
     _addIfChanged(changes, 'Company', oldC.companyName, newC.companyName);
     _addIfChanged(changes, 'Status', oldC.status, newC.status);
-
-    // Case codes
-    final oldCodes = Set<String>.from(oldC.assignedCaseCodes);
-    final newCodes = Set<String>.from(newC.assignedCaseCodes);
-    final addedCodes = newCodes.difference(oldCodes);
-    final removedCodes = oldCodes.difference(newCodes);
-    if (addedCodes.isNotEmpty) {
-      changes.add('Case codes added: ${addedCodes.join(", ")}');
-    }
-    if (removedCodes.isNotEmpty) {
-      changes.add('Case codes removed: ${removedCodes.join(", ")}');
-    }
+    _addCaseCodeChanges(changes, oldC.assignedCaseCodes, newC.assignedCaseCodes);
 
     if (changes.isEmpty) return null;
     return changes.join(', ');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Company
+  // ---------------------------------------------------------------------------
+
+  /// Compares two [CompanyEntity] instances and returns a human-readable
+  /// summary of the fields that changed.
+  static String? describeCompanyChanges(
+    CompanyEntity oldC,
+    CompanyEntity newC,
+  ) {
+    final changes = <String>[];
+
+    _addIfChanged(changes, 'Name', oldC.companyName, newC.companyName);
+    _addIfChanged(changes, 'Email', oldC.email, newC.email);
+    _addIfChanged(changes, 'Country', oldC.country, newC.country);
+    _addBoolIfChanged(
+      changes,
+      'VAT Registered',
+      oldC.vatRegisteredInKSA,
+      newC.vatRegisteredInKSA,
+      trueLabel: 'Yes',
+      falseLabel: 'No',
+    );
+    _addIfChanged(
+      changes,
+      'Tax Registration Number',
+      oldC.taxRegistrationNumber,
+      newC.taxRegistrationNumber,
+    );
+    _addIfChanged(changes, 'City', oldC.city, newC.city);
+    _addIfChanged(changes, 'Street', oldC.streetAddress, newC.streetAddress);
+    _addIfChanged(
+      changes,
+      'Building No.',
+      oldC.buildingNumber,
+      newC.buildingNumber,
+    );
+    _addIfChanged(changes, 'District', oldC.district, newC.district);
+    _addIfChanged(
+      changes,
+      'Additional No.',
+      oldC.addressAdditionalNumber,
+      newC.addressAdditionalNumber,
+    );
+    _addIfChanged(changes, 'Postal Code', oldC.postalCode, newC.postalCode);
+    _addBoolIfChanged(
+      changes,
+      'Uses Case Codes',
+      oldC.usesCaseCode,
+      newC.usesCaseCode,
+      trueLabel: 'Yes',
+      falseLabel: 'No',
+    );
+    _addIfChanged(
+      changes,
+      'Case Code Label',
+      oldC.caseCodeLabel,
+      newC.caseCodeLabel,
+    );
+    _addCaseCodeChanges(changes, oldC.caseCodes, newC.caseCodes);
+    _addIfChanged(changes, 'Status', oldC.status, newC.status);
+
+    if (changes.isEmpty) return null;
+    return changes.join(', ');
+  }
+
+  static void _addCaseCodeChanges(
+    List<String> changes,
+    List<String> oldCodes,
+    List<String> newCodes,
+  ) {
+    final added = newCodes.toSet().difference(oldCodes.toSet());
+    final removed = oldCodes.toSet().difference(newCodes.toSet());
+    if (added.isNotEmpty) changes.add('Case codes added: ${added.join(", ")}');
+    if (removed.isNotEmpty) {
+      changes.add('Case codes removed: ${removed.join(", ")}');
+    }
   }
 
   // ---------------------------------------------------------------------------
