@@ -78,7 +78,7 @@ lib/
 - **Never use `DropdownButtonFormField` or `DropdownButton` directly.** Use the drop-in replacements in `lib/core/widgets/app_dropdown.dart`:
     - `AppDropdownFormField<T>` instead of `DropdownButtonFormField<T>`
     - `AppDropdownButton<T>` instead of `DropdownButton<T>`
-- They take the same parameters and look identical when closed. With `kSearchableDropdownThreshold` (4) or more items, tapping opens a search dialog; with fewer, the normal menu opens. Pass `searchable: true/false` only to override.
+- They take the same parameters and look identical when closed. With `kSearchableDropdownThreshold` (4) or more items, tapping opens a searchable list right under the field (above it when there is no room); with fewer, the normal menu opens. Pass `searchable: true/false` only to override.
 - Search matches the `Text` inside each `DropdownMenuItem.child`; if the child has no text, the item's value is used. Keep item labels as `Text` so they stay searchable.
 - `SearchableDropdown<T>` (`lib/widgets/searchable_dropdown.dart`) is still fine for lists of entities built with `itemToString`.
 - `PopupMenuButton` action menus (Edit / Delete / ...) are not selection dropdowns and are exempt.

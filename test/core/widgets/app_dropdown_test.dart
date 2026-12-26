@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:xloop_invoice/core/widgets/app_dropdown.dart';
 
-/// Dropdowns with 4+ items must open a search dialog (rules.md §6).
+/// Dropdowns with 4+ items must open a searchable list (rules.md §6).
+final _menu = find.byKey(const ValueKey('anchored-search-menu'));
+
 void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
 
@@ -35,19 +37,24 @@ void main() {
 
     await tester.tap(find.byType(AppDropdownFormField<String?>));
     await tester.pumpAndSettle();
-    expect(find.byType(Dialog), findsOneWidget);
+    expect(_menu, findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
+    // Right under the field, as wide as the field.
+    final field = tester.getRect(find.byType(AppDropdownFormField<String?>));
+    expect(tester.getRect(_menu).top, closeTo(field.bottom, 8));
+    expect(tester.getRect(_menu).left, field.left);
+    expect(tester.getRect(_menu).width, field.width);
 
     await tester.enterText(find.byType(TextField), 'kho');
     await tester.pumpAndSettle();
-    Finder inDialog(String t) => find.descendant(of: find.byType(Dialog), matching: find.text(t));
-    expect(inDialog('Khobar'), findsOneWidget);
-    expect(inDialog('Riyadh'), findsNothing);
-    expect(inDialog('Jeddah'), findsNothing);
+    Finder inMenu(String t) => find.descendant(of: _menu, matching: find.text(t));
+    expect(inMenu('Khobar'), findsOneWidget);
+    expect(inMenu('Riyadh'), findsNothing);
+    expect(inMenu('Jeddah'), findsNothing);
 
-    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text('Khobar')));
+    await tester.tap(find.descendant(of: _menu, matching: find.text('Khobar')));
     await tester.pumpAndSettle();
-    expect(find.byType(Dialog), findsNothing);
+    expect(_menu, findsNothing);
     expect(picked, 'Khobar');
     // The real form field holds the value, so validation passes.
     expect(formKey.currentState!.validate(), isTrue);
@@ -83,13 +90,13 @@ void main() {
     )));
     await tester.tap(find.byType(AppDropdownButton<String?>));
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text('All')));
+    await tester.tap(find.descendant(of: _menu, matching: find.text('All')));
     await tester.pumpAndSettle();
     expect(calls, 1);
     expect(picked, isNull);
   });
 
-  testWidgets('closing the dialog changes nothing', (tester) async {
+  testWidgets('closing the list changes nothing', (tester) async {
     var calls = 0;
     await tester.pumpWidget(host(AppDropdownFormField<String?>(
       items: items(['A', 'B', 'C', 'D']),
@@ -97,8 +104,9 @@ void main() {
     )));
     await tester.tap(find.byType(AppDropdownFormField<String?>));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Close search'));
+    await tester.tapAt(const Offset(700, 580));
     await tester.pumpAndSettle();
+    expect(_menu, findsNothing);
     expect(calls, 0);
   });
 
@@ -109,7 +117,7 @@ void main() {
     )));
     await tester.tap(find.byType(AppDropdownFormField<String?>));
     await tester.pumpAndSettle();
-    expect(find.byType(Dialog), findsNothing);
+    expect(_menu, findsNothing);
     expect(find.text('Maybe'), findsWidgets);
   });
 
@@ -127,6 +135,6 @@ void main() {
     await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
     expect(added, 1);
-    expect(find.byType(Dialog), findsNothing);
+    expect(_menu, findsNothing);
   });
 }
