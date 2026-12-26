@@ -663,8 +663,8 @@ class VehicleDetailScreen extends StatelessWidget {
                         const SizedBox(width: 2),
                         Text(
                           record.isFollowUpCompleted == true
-                              ? 'Follow-up Done'
-                              : 'Follow-up Needed',
+                              ? 'Follow-up Completed'
+                              : 'Follow-up Pending',
                           style: TextStyle(
                             fontSize: 10.sp,
                             fontWeight: FontWeight.bold,

@@ -689,7 +689,8 @@ class _VehicleMaintenanceHistoryScreenState
             if (record.followUpCompletions != null && record.followUpCompletions!.isNotEmpty) ...[
               const Divider(height: 24),
               Text(
-                'Follow-up Visits Logged (${record.followUpCompletions!.length}/${record.followUpTimesCount ?? 1}):',
+                'Follow-up Visits Logged (${record.followUpCompletions!.length}/${record.followUpTimesCount ?? 1})'
+                '${record.isFollowUpCompleted == true ? ' • Completed' : ''}:',
                 style: TextStyle(
                   fontSize: 13.sp,
                   fontWeight: FontWeight.bold,
