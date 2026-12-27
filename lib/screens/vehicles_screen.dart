@@ -12,6 +12,7 @@ import '../widgets/add_maintenance_record_dialog.dart';
 import '../features/employee/domain/entities/employee_entity.dart';
 import '../features/employee/presentation/providers/employee_provider.dart';
 import '../features/vehicle/domain/entities/vehicle_entity.dart';
+import '../features/vehicle/domain/entities/vehicle_in_use.dart';
 import '../features/vehicle/presentation/providers/vehicle_provider.dart';
 import '../features/notifications/presentation/providers/notification_provider.dart';
 import '../features/xloop_vault/presentation/providers/vault_provider.dart';
@@ -160,10 +161,35 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     }
   }
 
+  void _showVehicleInUse(VehicleInUseException reason) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cannot Delete'),
+        content: Text(reason.toString()),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _deleteVehicle(String id) async {
     final isAdmin = context.read<AuthProvider>().user?.isAdmin ?? false;
     if (!isAdmin) {
       AppSnackBar.showWarning(context, 'Only admins can delete vehicles.');
+      return;
+    }
+    final inUse = context
+        .read<VehicleProvider>()
+        .vehicles
+        .firstWhere((v) => v.id == id)
+        .inUseReasons;
+    if (inUse.isNotEmpty) {
+      _showVehicleInUse(VehicleInUseException(inUse));
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -190,7 +216,18 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
       final vehicleProvider = context.read<VehicleProvider>();
       final vehicle = vehicleProvider.vehicles.firstWhere((v) => v.id == id);
       
-      await vehicleProvider.deleteVehicle(id);
+      try {
+        await vehicleProvider.deleteVehicle(id);
+      } on VehicleInUseException catch (e) {
+        if (mounted) _showVehicleInUse(e);
+        _loadData();
+        return;
+      } catch (e) {
+        if (mounted) {
+          AppSnackBar.showError(context, 'The vehicle was not deleted: $e');
+        }
+        return;
+      }
       
       if (mounted) {
         await ActivityLogger.log(
