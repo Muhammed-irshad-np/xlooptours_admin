@@ -2,12 +2,32 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
-    // Receipts, employee and vehicle files, odometer photos and vault files
-    // are only for people signed in to the app. There is no expiry date here
-    // on purpose: the console's temporary rules expired on 2026-12-17 and
-    // blocked every upload on dev.
+    // A photo from one of the forms drivers fill in without logging in.
+    // octet-stream is what the app sends for photo types it doesn't know.
+    function isFormPhoto() {
+      return request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*|application/octet-stream');
+    }
+
+    // Everything else is only for people signed in to the app. There is no
+    // expiry date here on purpose: the console's temporary rules expired on
+    // 2026-12-17 and blocked every upload on dev.
     match /{allPaths=**} {
       allow read, write: if request.auth != null;
+    }
+
+    // Public /driver-expense form: add a new receipt photo. The app then reads
+    // it back for its link, so get is open, but list, replace and delete aren't.
+    match /expenses/{expenseId}/{fileName} {
+      allow get: if true;
+      allow create: if resource == null && isFormPhoto();
+    }
+
+    // Public /evaluate form: same, but a photo can be retaken, which
+    // overwrites the file.
+    match /evaluations/{fileName} {
+      allow get: if true;
+      allow create, update: if isFormPhoto();
     }
   }
 }
