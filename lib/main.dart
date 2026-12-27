@@ -172,8 +172,9 @@ class _MyAppState extends State<MyApp> {
 
         // Maintenance Screen Logic
         if (isRoot) {
-          if (kReleaseMode) {
-            // In Release mode, let it go to '/' which is UnderMaintenanceScreen
+          if (kReleaseMode && kIsWeb) {
+            // In Release mode, let it go to '/' which is UnderMaintenanceScreen.
+            // Web only: a phone has no address bar to type /admin into.
             return null;
           } else {
             // In Debug/Learner mode, we want to skip maintenance.
