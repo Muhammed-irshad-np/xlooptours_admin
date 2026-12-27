@@ -5,13 +5,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import '../core/utils/app_snack_bar.dart';
+import '../core/utils/file_download.dart';
 import '../features/invoice/domain/entities/invoice_entity.dart';
 import '../services/pdf_service.dart';
 import '../widgets/responsive_layout.dart';
 
 // Conditional imports for platform-specific APIs
 import 'dart:io' show File if (dart.library.html) '';
-import 'dart:html' as html if (dart.library.io) '';
 
 class PDFPreviewScreen extends StatelessWidget {
   final InvoiceEntity invoice;
@@ -31,24 +31,20 @@ class PDFPreviewScreen extends StatelessWidget {
     }
   }
 
-  void _savePDFWeb(BuildContext context, Uint8List pdfBytes) {
+  Future<void> _savePDFWeb(
+    BuildContext context,
+    Uint8List pdfBytes,
+  ) async {
     try {
       final customerName = invoice.company?.companyName ?? 'Customer';
       final sanitizedCustomerName = customerName.replaceAll(RegExp(r'[^\w\s]+'), '').replaceAll(' ', '_');
       final fileName = '${invoice.invoiceNumber}_$sanitizedCustomerName.pdf';
 
-      // Create a blob from the PDF bytes
-      final blob = html.Blob([pdfBytes], 'application/pdf');
-      final url = html.Url.createObjectUrlFromBlob(blob);
-
-      // Create anchor element and trigger download
-      final anchor = html.AnchorElement()
-        ..href = url
-        ..download = fileName
-        ..click();
-
-      // Clean up
-      html.Url.revokeObjectUrl(url);
+      await saveFileBytes(
+        bytes: pdfBytes,
+        fileName: fileName,
+        mimeType: 'application/pdf',
+      );
 
       if (context.mounted) {
         AppSnackBar.showSuccess(context, 'PDF downloaded: $fileName');
@@ -90,22 +86,21 @@ class PDFPreviewScreen extends StatelessWidget {
     }
   }
 
-  void _sharePDFWeb(BuildContext context, Uint8List pdfBytes) {
+  Future<void> _sharePDFWeb(
+    BuildContext context,
+    Uint8List pdfBytes,
+  ) async {
     try {
       final customerName = invoice.company?.companyName ?? 'Customer';
       final sanitizedCustomerName = customerName.replaceAll(RegExp(r'[^\w\s]+'), '').replaceAll(' ', '_');
       final fileName = '${invoice.invoiceNumber}_$sanitizedCustomerName.pdf';
 
       // On web, we'll just download the file (Web Share API has limited support for PDFs)
-      final blob = html.Blob([pdfBytes], 'application/pdf');
-      final url = html.Url.createObjectUrlFromBlob(blob);
-
-      final anchor = html.AnchorElement()
-        ..href = url
-        ..download = fileName
-        ..click();
-
-      html.Url.revokeObjectUrl(url);
+      await saveFileBytes(
+        bytes: pdfBytes,
+        fileName: fileName,
+        mimeType: 'application/pdf',
+      );
 
       if (context.mounted) {
         AppSnackBar.showSuccess(context, 'PDF downloaded: $fileName');
