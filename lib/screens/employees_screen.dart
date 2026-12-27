@@ -17,7 +17,7 @@ import '../widgets/responsive_layout.dart';
 import 'employee_details_screen.dart';
 import 'employee_form_screen.dart';
 import 'employee_master_screen.dart';
-import 'employee_expiry_tracker_screen.dart';
+import 'home_pages.dart';
 import '../core/widgets/modern_app_bar.dart';
 import '../core/widgets/modern_tab_bar.dart';
 import '../core/utils/activity_logger.dart';
@@ -325,12 +325,7 @@ class _EmployeesScreenState extends State<EmployeesScreen>
             padding: EdgeInsets.symmetric(vertical: 8.h),
             child: TextButton.icon(
               onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const EmployeeExpiryTrackerScreen(),
-                  ),
-                );
+                openHomePage(context, HomePage.employeeExpiries);
               },
               icon: Icon(Icons.filter_list_alt, size: 16.sp, color: Colors.blue[700]),
               label: Text(

@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'home_screen.dart';
+import 'home_pages.dart';
 import 'employees_screen.dart';
 import 'vehicles_screen.dart';
 import 'customer_list_screen.dart';
@@ -13,20 +14,11 @@ import 'dashboard_screen.dart';
 import 'feedback_history_screen.dart';
 import '../features/driver_evaluation/presentation/pages/pending_evaluations_screen.dart';
 import 'employee_form_screen.dart';
-import 'employee_expiry_tracker_screen.dart';
 import '../features/finance/presentation/pages/finance_dashboard_page.dart';
-import 'employee_expiry_alert_settings_screen.dart';
 import 'vehicle_form_screen.dart';
-import 'vehicle_expiry_tracker_screen.dart';
-import 'vehicle_expiry_alert_settings_screen.dart';
-import 'vehicle_makes_screen.dart';
-import 'maintenance_type_master_screen.dart';
-import 'shop_master_screen.dart';
 import 'company_form_screen.dart';
 import 'customer_form_screen.dart';
 import 'invoice_form_screen.dart';
-import 'invoice_list_screen.dart';
-import 'expiries_list_screen.dart';
 import '../core/utils/share_dialog.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -89,34 +81,21 @@ class _AdminLayoutState extends State<AdminLayout> {
           label: 'All Expiries',
           icon: Icons.warning_amber_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const ExpiriesListScreen()),
-            );
+            openHomePage(context, HomePage.allExpiries);
           },
         ),
         _SubNavItem(
           label: 'Vehicle Expiries',
           icon: Icons.car_crash_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const VehicleExpiryTrackerScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.vehicleExpiries);
           },
         ),
         _SubNavItem(
           label: 'Employee Expiries',
           icon: Icons.person_off_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const EmployeeExpiryTrackerScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.employeeExpiries);
           },
         ),
         _SubNavItem(
@@ -124,7 +103,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           icon: Icons.analytics_outlined,
           adminOnly: true,
           onAction: (context) {
-            context.push('/analytics');
+            openHomePage(context, HomePage.analytics);
           },
         ),
         _SubNavItem(
@@ -132,10 +111,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           icon: Icons.history_outlined,
           adminOnly: true,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-            );
+            openHomePage(context, HomePage.activityLogs);
           },
         ),
       ],
@@ -218,56 +194,35 @@ class _AdminLayoutState extends State<AdminLayout> {
           label: 'All Expiries',
           icon: Icons.warning_amber_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const ExpiriesListScreen()),
-            );
+            openHomePage(context, HomePage.allExpiries);
           },
         ),
         _SubNavItem(
           label: 'Vehicle Expiries',
           icon: Icons.car_crash_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const VehicleExpiryTrackerScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.vehicleExpiries);
           },
         ),
         _SubNavItem(
           label: 'Employee Expiries',
           icon: Icons.person_off_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const EmployeeExpiryTrackerScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.employeeExpiries);
           },
         ),
         _SubNavItem(
           label: 'Feedback Log',
           icon: Icons.rate_review_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const FeedbackHistoryScreen()),
-            );
+            openHomePage(context, HomePage.feedbackHistory);
           },
         ),
         _SubNavItem(
           label: 'Evaluations',
           icon: Icons.assignment_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const PendingEvaluationsScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.evaluations);
           },
         ),
       ],
@@ -293,12 +248,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           label: 'Expiry Tracker',
           icon: Icons.av_timer_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const EmployeeExpiryTrackerScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.employeeExpiries);
           },
         ),
         _SubNavItem(
@@ -306,12 +256,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           icon: Icons.notifications_active_outlined,
           adminOnly: true,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const EmployeeExpiryAlertSettingsScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.employeeAlertSettings);
           },
         ),
         _SubNavItem(
@@ -319,12 +264,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           icon: Icons.star_outline_outlined,
           adminOnly: true,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const PendingEvaluationsScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.evaluations);
           },
         ),
         _SubNavItem(
@@ -332,10 +272,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           icon: Icons.rate_review_outlined,
           adminOnly: true,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const FeedbackHistoryScreen()),
-            );
+            openHomePage(context, HomePage.feedbackHistory);
           },
         ),
       ],
@@ -361,12 +298,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           label: 'Expiry Tracker',
           icon: Icons.av_timer_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const VehicleExpiryTrackerScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.vehicleExpiries);
           },
         ),
         _SubNavItem(
@@ -374,12 +306,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           icon: Icons.notifications_active_outlined,
           adminOnly: true,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const VehicleExpiryAlertSettingsScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.vehicleAlertSettings);
           },
         ),
         _SubNavItem(
@@ -387,10 +314,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           icon: Icons.directions_car_filled_outlined,
           adminOnly: true,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const VehicleMakesScreen()),
-            );
+            openHomePage(context, HomePage.vehicleMakes);
           },
         ),
         _SubNavItem(
@@ -398,12 +322,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           icon: Icons.build_outlined,
           adminOnly: true,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const MaintenanceTypeMasterScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.maintenanceTypes);
           },
         ),
         _SubNavItem(
@@ -411,12 +330,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           icon: Icons.storefront_outlined,
           adminOnly: true,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const ShopMasterScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.maintenanceShops);
           },
         ),
       ],
@@ -477,7 +391,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           label: 'Analytics',
           icon: Icons.analytics_outlined,
           onAction: (context) {
-            context.push('/analytics');
+            openHomePage(context, HomePage.analytics);
           },
         ),
       ],
@@ -513,10 +427,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           label: 'Feedback History',
           icon: Icons.rate_review_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const FeedbackHistoryScreen()),
-            );
+            openHomePage(context, HomePage.feedbackHistory);
           },
         ),
         _SubNavItem(
@@ -533,7 +444,7 @@ class _AdminLayoutState extends State<AdminLayout> {
           label: 'Analytics',
           icon: Icons.analytics_outlined,
           onAction: (context) {
-            context.push('/analytics');
+            openHomePage(context, HomePage.analytics);
           },
         ),
       ],
@@ -559,17 +470,14 @@ class _AdminLayoutState extends State<AdminLayout> {
           label: 'Saved Invoices',
           icon: Icons.folder_open_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const InvoiceListScreen()),
-            );
+            openHomePage(context, HomePage.savedInvoices);
           },
         ),
         _SubNavItem(
           label: 'Analytics',
           icon: Icons.analytics_outlined,
           onAction: (context) {
-            context.push('/analytics');
+            openHomePage(context, HomePage.analytics);
           },
         ),
         _SubNavItem(
@@ -618,22 +526,14 @@ class _AdminLayoutState extends State<AdminLayout> {
           label: 'View All Feedback',
           icon: Icons.list_alt_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const FeedbackHistoryScreen()),
-            );
+            openHomePage(context, HomePage.feedbackHistory);
           },
         ),
         _SubNavItem(
           label: 'Driver Evaluations',
           icon: Icons.star_outline_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const PendingEvaluationsScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.evaluations);
           },
         ),
         _SubNavItem(
@@ -682,22 +582,14 @@ class _AdminLayoutState extends State<AdminLayout> {
           label: 'View All Evaluations',
           icon: Icons.list_alt_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const PendingEvaluationsScreen(),
-              ),
-            );
+            openHomePage(context, HomePage.evaluations);
           },
         ),
         _SubNavItem(
           label: 'Feedback History',
           icon: Icons.rate_review_outlined,
           onAction: (context) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const FeedbackHistoryScreen()),
-            );
+            openHomePage(context, HomePage.feedbackHistory);
           },
         ),
         _SubNavItem(

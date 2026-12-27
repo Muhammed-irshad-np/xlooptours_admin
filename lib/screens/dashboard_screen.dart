@@ -7,7 +7,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:timeago/timeago.dart' as timeago;
-import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
@@ -19,7 +18,6 @@ import 'package:intl/intl.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/providers/vehicle_provider.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/providers/odometer_provider.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/widgets/odometer_entry_dialog.dart';
-import 'package:xloop_invoice/features/vehicle/presentation/pages/odometer_review_screen.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/odometer_reading_entity.dart';
 import 'package:xloop_invoice/features/customer/presentation/providers/customer_provider.dart';
 import 'package:xloop_invoice/features/feedback/presentation/providers/feedback_provider.dart';
@@ -30,11 +28,10 @@ import 'package:xloop_invoice/features/vehicle/domain/usecases/get_vehicles_need
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_entity.dart';
 import 'package:xloop_invoice/widgets/responsive_layout.dart';
 import 'package:xloop_invoice/injection_container.dart';
+import 'package:xloop_invoice/screens/home_pages.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/widgets/maintenance_extension_dialog.dart';
 import 'package:xloop_invoice/features/vehicle/domain/usecases/get_vehicle_maintenance_alerts_usecase.dart';
 import 'package:xloop_invoice/core/utils/update_dialog_helper.dart';
-import 'package:xloop_invoice/screens/employee_expiry_tracker_screen.dart';
-import 'package:xloop_invoice/screens/vehicle_expiry_tracker_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xloop_invoice/widgets/dev_sync_dialog.dart';
 import 'package:xloop_invoice/core/utils/activity_logger.dart';
@@ -453,12 +450,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 startColor: const Color(0xFF3B82F6),
                 endColor: const Color(0xFF1D4ED8),
                 onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const EmployeeExpiryTrackerScreen(),
-                    ),
-                  );
+                  openHomePage(context, HomePage.employeeExpiries);
                 },
               ),
               _StatData(
@@ -468,12 +460,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 startColor: const Color(0xFF10B981),
                 endColor: const Color(0xFF059669),
                 onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const VehicleExpiryTrackerScreen(),
-                    ),
-                  );
+                  openHomePage(context, HomePage.vehicleExpiries);
                 },
               ),
               if (isAdmin)
@@ -746,12 +733,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               builder: (context, odometer, _) {
                 final pending = odometer.pendingReviewCount;
                 return TextButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const OdometerReviewScreen(),
-                    ),
-                  ),
+                  onPressed: () => openHomePage(context, HomePage.odometerReview),
                   icon: Icon(
                     pending > 0
                         ? Icons.error_outline_rounded
@@ -2034,7 +2016,7 @@ class _ExpiriesSectionState extends State<_ExpiriesSection> {
                 TextButton(
                   onPressed: () {
                     // Navigate to ExpiriesListScreen
-                    context.push('/expiries');
+                    openHomePage(context, HomePage.allExpiries);
                   },
                   style: TextButton.styleFrom(
                     foregroundColor: _DT.brand,
