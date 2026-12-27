@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 import '../features/employee/domain/entities/employee_documents.dart';
 import '../features/employee/domain/entities/employee_entity.dart';
 import '../features/employee/domain/entities/external_vehicle_info.dart';
+import '../features/employee/domain/required_employee_details.dart';
 import '../features/employee/presentation/providers/employee_provider.dart';
 import '../features/vehicle/domain/entities/vehicle_make_entity.dart';
 import '../features/vehicle/presentation/providers/vehicle_provider.dart';
@@ -185,6 +186,11 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
 
   bool get _isExternal => _employmentType.value == EmploymentType.external;
 
+  /// Marks a label as required, for new employees only: older records may miss
+  /// some of these, and that must not block editing them.
+  String _requiredForNew(String label) =>
+      widget.employee == null ? '$label *' : label;
+
   @override
   void initState() {
     super.initState();
@@ -220,6 +226,11 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     _loadVehicleMakes();
     _loadPositions();
     _primaryCountryCode = ValueNotifier(e?.countryCode ?? '+966');
+    if (e == null) {
+      // Start empty so they are chosen, not left on a default by mistake.
+      _selectedPosition.value = '';
+      _selectedGender.value = '';
+    }
 
     _iqamaNumberController = TextEditingController(
       text: e?.iqama?.number ?? '',
@@ -638,6 +649,27 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     if (_isResigned.value && _resignationDate.value == null) {
       AppSnackBar.showError(context, 'Please select the resignation date');
       return;
+    }
+    if (widget.employee == null) {
+      final missing = missingEmployeeDetails(
+        isExternal: _isExternal,
+        position: _selectedPosition.value,
+        gender: _selectedGender.value,
+        nationality: _nationalityController.text,
+        joinDate: _joinDate.value,
+        idType: _selectedIdType.value,
+        idNumber: _idNumberController.text,
+        iqamaNumber: _iqamaNumberController.text,
+        iqamaExpiry: _iqamaExpiryDate.value,
+        bahrainResidenceNumber: _bahrainResidenceNumberController.text,
+        bahrainResidenceExpiry: _bahrainResidenceExpiryDate.value,
+        passportNumber: _passportNumberController.text,
+        passportExpiry: _passportExpiryDate.value,
+      );
+      if (missing.isNotEmpty) {
+        AppSnackBar.showError(context, 'Please add: ${missing.join(', ')}');
+        return;
+      }
     }
     if (!await _confirmConversionToExternal()) return;
 
@@ -1297,10 +1329,11 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                     builder: (context, _) {
                       final selectedPosition = _selectedPosition.value;
                       return _buildDropdown(
-                        label: 'Position',
+                        label: _requiredForNew('Position'),
                         value: selectedPosition,
                         items: [
-                          if (!_positions.value.contains(selectedPosition))
+                          if (selectedPosition.isNotEmpty &&
+                              !_positions.value.contains(selectedPosition))
                             selectedPosition,
                           ..._positions.value,
                         ],
@@ -1318,7 +1351,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _buildDropdown(
-                            label: 'Employment Type',
+                            label: _requiredForNew('Employment Type'),
                             value: employmentType,
                             items: EmploymentType.values,
                             onChanged: (val) => _employmentType.value = val!,
@@ -1478,7 +1511,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               valueListenable: _selectedGender,
               builder: (context, selectedGender, _) {
                 return _buildDropdown(
-                  label: 'Gender',
+                  label: _requiredForNew('Gender'),
                   value: selectedGender,
                   items: _genders,
                   onChanged: (val) => _selectedGender.value = val!,
@@ -1777,7 +1810,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                         valueListenable: _selectedGender,
                         builder: (context, selectedGender, _) {
                           return _buildDropdown(
-                            label: 'Gender',
+                            label: _requiredForNew('Gender'),
                             value: selectedGender,
                             items: _genders,
                             onChanged: (val) => _selectedGender.value = val!,
@@ -1839,7 +1872,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                         valueListenable: _joinDate,
                         builder: (context, joinDate, _) {
                           return CustomDatePicker(
-                            label: 'Join Date',
+                            label: _requiredForNew('Join Date'),
                             date: joinDate,
                             onTap: () => _selectDate(context, true),
                             onClear: () => _joinDate.value = null,
@@ -1854,6 +1887,15 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                 Divider(),
                 SizedBox(height: 16.h),
                 _buildSectionTitle('Documents & Expiries'),
+                if (widget.employee == null) ...[
+                  SizedBox(height: 8.h),
+                  Text(
+                    'Needed for a new employee: passport, and an Iqama or '
+                    'Bahrain residence ID. Saudi and other GCC nationals need '
+                    'a National ID above instead of an Iqama.',
+                    style: TextStyle(fontSize: 12.sp, color: Colors.grey[700]),
+                  ),
+                ],
                 SizedBox(height: 16.h),
 
                 // Iqama Card
@@ -2051,7 +2093,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                           Expanded(
                             child: _buildTextField(
                               controller: _passportNumberController,
-                              label: 'Passport No.',
+                              label: _requiredForNew('Passport No.'),
                               icon: Icons.numbers,
                             ),
                           ),
@@ -2061,7 +2103,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                               valueListenable: _passportExpiryDate,
                               builder: (context, date, _) {
                                 return CustomDatePicker(
-                                  label: 'Expiry',
+                                  label: _requiredForNew('Expiry'),
                                   date: date,
                                   onTap: () async {
                                     final picked = await showDatePicker(
@@ -2602,7 +2644,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     return SearchableDropdown<String>(
       items: kNationalities,
       value: value.isEmpty ? null : value,
-      labelText: 'Nationality',
+      labelText: _requiredForNew('Nationality'),
       searchHint: 'Search nationality…',
       itemToString: (n) => n,
       onChanged: (val) => _nationalityController.text = val ?? '',
@@ -2657,7 +2699,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     required void Function(String?) onChanged,
   }) {
     return DropdownButtonFormField<String>(
-      initialValue: value,
+      initialValue: value.isEmpty ? null : value,
       decoration: InputDecoration(
         labelText: label,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
