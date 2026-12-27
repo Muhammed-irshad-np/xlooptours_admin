@@ -8,6 +8,9 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 import 'package:provider/provider.dart';
+import '../core/error/exceptions.dart';
+import '../core/utils/connection_check.dart';
+import '../injection_container.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
 import '../features/employee/domain/entities/employee_entity.dart';
 import '../features/employee/presentation/providers/employee_provider.dart';
@@ -318,71 +321,38 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
     }
   }
 
-  Future<String?> _uploadIsthimara(XFile file, String vehicleId) async {
-    try {
-      _isUploadingIsthimara.value = true;
-      final url = await context.read<VehicleProvider>().uploadVehicleDocument(
-        file,
-        vehicleId,
-        'registration',
-      );
-      _isUploadingIsthimara.value = false;
-      return url;
-    } catch (e) {
-      debugPrint('Error uploading isthimara: $e');
-      _isUploadingIsthimara.value = false;
+  /// The files the current save could not upload, for the message at the end.
+  final List<String> _failedUploads = [];
+  bool _uploadsOffline = false;
+
+  /// Uploads [file], or returns null and adds [label] to [_failedUploads].
+  /// Once the connection is lost the other files are not tried, as each would
+  /// wait out its own timeout.
+  Future<String?> _uploadDocument(
+    XFile file,
+    String vehicleId,
+    String docType,
+    String label,
+    ValueNotifier<bool> isUploading,
+  ) async {
+    if (_uploadsOffline) {
+      _failedUploads.add(label);
       return null;
     }
-  }
-
-  Future<String?> _uploadBahrainInsurance(XFile file, String vehicleId) async {
+    isUploading.value = true;
     try {
-      _isUploadingBahrainInsurance.value = true;
-      final url = await context.read<VehicleProvider>().uploadVehicleDocument(
+      return await context.read<VehicleProvider>().uploadVehicleDocument(
         file,
         vehicleId,
-        'bahrain_insurance',
+        docType,
       );
-      _isUploadingBahrainInsurance.value = false;
-      return url;
     } catch (e) {
-      debugPrint('Error uploading bahrain insurance: $e');
-      _isUploadingBahrainInsurance.value = false;
+      debugPrint('Error uploading $label: $e');
+      _failedUploads.add(label);
+      _uploadsOffline = e is NetworkException;
       return null;
-    }
-  }
-
-  Future<String?> _uploadInsurance(XFile file, String vehicleId) async {
-    try {
-      _isUploadingInsurance.value = true;
-      final url = await context.read<VehicleProvider>().uploadVehicleDocument(
-        file,
-        vehicleId,
-        'insurance',
-      );
-      _isUploadingInsurance.value = false;
-      return url;
-    } catch (e) {
-      debugPrint('Error uploading insurance: $e');
-      _isUploadingInsurance.value = false;
-      return null;
-    }
-  }
-
-  Future<String?> _uploadFahas(XFile file, String vehicleId) async {
-    try {
-      _isUploadingFahas.value = true;
-      final url = await context.read<VehicleProvider>().uploadVehicleDocument(
-        file,
-        vehicleId,
-        'fahas',
-      );
-      _isUploadingFahas.value = false;
-      return url;
-    } catch (e) {
-      debugPrint('Error uploading fahas: $e');
-      _isUploadingFahas.value = false;
-      return null;
+    } finally {
+      if (mounted) isUploading.value = false;
     }
   }
 
@@ -600,7 +570,12 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
     _uploadProgress.value = 0.0;
     debugPrint('VehicleFormScreen: Starting save process...');
 
+    _failedUploads.clear();
+    _uploadsOffline = false;
+
     try {
+      await sl<ConnectionCheck>()();
+      if (!mounted) return;
       final vehicleId = widget.vehicle?.id ?? const Uuid().v4();
       String? imageUrl = _currentImageUrl.value;
 
@@ -623,6 +598,7 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
         if (imageUrl == null && mounted) {
           AppSnackBar.showError(context, 'Image upload failed. Saving without new image.');
         }
+        if (imageUrl == null) _failedUploads.add('Image');
         if (mounted) {
           _isUploadingImage.value = false;
         }
@@ -634,9 +610,12 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
         if (mounted) {
           AppSnackBar.showInfo(context, 'Uploading Isthimara...');
         }
-        final url = await _uploadIsthimara(
+        final url = await _uploadDocument(
           _isthimaraAttachment.value!,
           vehicleId,
+          'registration',
+          'Isthimara',
+          _isUploadingIsthimara,
         );
         if (url != null) {
           registrationUrl = url;
@@ -649,9 +628,12 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
         if (mounted) {
           AppSnackBar.showInfo(context, 'Uploading Bahrain Insurance...');
         }
-        final url = await _uploadBahrainInsurance(
+        final url = await _uploadDocument(
           _bahrainInsuranceAttachment.value!,
           vehicleId,
+          'bahrain_insurance',
+          'Bahrain Insurance',
+          _isUploadingBahrainInsurance,
         );
         if (url != null) {
           bahrainInsuranceUrl = url;
@@ -664,9 +646,12 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
         if (mounted) {
           AppSnackBar.showInfo(context, 'Uploading Insurance...');
         }
-        final url = await _uploadInsurance(
+        final url = await _uploadDocument(
           _insuranceAttachment.value!,
           vehicleId,
+          'insurance',
+          'Insurance',
+          _isUploadingInsurance,
         );
         if (url != null) {
           insuranceUrl = url;
@@ -679,9 +664,12 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
         if (mounted) {
           AppSnackBar.showInfo(context, 'Uploading Fahas...');
         }
-        final url = await _uploadFahas(
+        final url = await _uploadDocument(
           _fahasAttachment.value!,
           vehicleId,
+          'fahas',
+          'Fahas',
+          _isUploadingFahas,
         );
         if (url != null) {
           fahasUrl = url;
@@ -859,6 +847,22 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
 
       if (mounted) {
         context.pop(true);
+        if (_failedUploads.isNotEmpty) {
+          AppSnackBar.showError(
+            context,
+            '${_uploadsOffline ? 'No internet connection. ' : ''}'
+            'Upload failed: ${_failedUploads.join(', ')}. '
+            'The vehicle was saved without the new file'
+            '${_failedUploads.length == 1 ? '' : 's'}.',
+          );
+        }
+      }
+    } on NetworkException {
+      if (mounted) {
+        AppSnackBar.showError(
+          context,
+          'No internet connection. The vehicle was not saved.',
+        );
       }
     } catch (e) {
       debugPrint('Error saving vehicle: $e');
