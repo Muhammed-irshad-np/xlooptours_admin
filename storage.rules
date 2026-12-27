@@ -1,0 +1,13 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Receipts, employee and vehicle files, odometer photos and vault files
+    // are only for people signed in to the app. There is no expiry date here
+    // on purpose: the console's temporary rules expired on 2026-12-17 and
+    // blocked every upload on dev.
+    match /{allPaths=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
