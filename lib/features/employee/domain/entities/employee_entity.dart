@@ -36,6 +36,8 @@ class EmployeeEntity extends Equatable {
   /// before codes existed has been backfilled.
   final String? employeeCode;
   final String fullName;
+  final String? firstName;
+  final String? lastName;
   final String position;
   final String email;
   final String phoneNumber;
@@ -78,6 +80,8 @@ class EmployeeEntity extends Equatable {
     required this.id,
     this.employeeCode,
     required this.fullName,
+    this.firstName,
+    this.lastName,
     required this.position,
     required this.email,
     required this.phoneNumber,
@@ -140,6 +144,8 @@ class EmployeeEntity extends Equatable {
     String? id,
     String? employeeCode,
     String? fullName,
+    String? firstName,
+    String? lastName,
     String? position,
     String? email,
     String? phoneNumber,
@@ -185,6 +191,8 @@ class EmployeeEntity extends Equatable {
       id: id ?? this.id,
       employeeCode: employeeCode ?? this.employeeCode,
       fullName: fullName ?? this.fullName,
+      firstName: firstName ?? this.firstName,
+      lastName: lastName ?? this.lastName,
       position: position ?? this.position,
       email: email ?? this.email,
       phoneNumber: phoneNumber ?? this.phoneNumber,
@@ -225,6 +233,8 @@ class EmployeeEntity extends Equatable {
     id,
     employeeCode,
     fullName,
+    firstName,
+    lastName,
     position,
     email,
     phoneNumber,
