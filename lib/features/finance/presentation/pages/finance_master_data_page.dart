@@ -11,6 +11,7 @@ import '../../domain/entities/fund_account_type_entity.dart';
 import '../widgets/finance_dialog_helpers.dart';
 import '../widgets/finance_workflow_policy_view.dart';
 import 'finance_dashboard_page.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 
 /// Master Data Hub for the Finance module.
 ///
@@ -29,6 +30,10 @@ class FinanceMasterDataPage extends StatefulWidget {
   @override
   State<FinanceMasterDataPage> createState() => _FinanceMasterDataPageState();
 }
+
+/// Only Super Admins see delete buttons, as everywhere else in the app.
+bool _canDelete(BuildContext context) =>
+    context.watch<AuthProvider>().user?.isSuperAdmin ?? false;
 
 class _FinanceMasterDataPageState extends State<FinanceMasterDataPage> {
   late int _currentSubTab;
@@ -635,6 +640,7 @@ class _FinanceMasterDataPageState extends State<FinanceMasterDataPage> {
 
   Widget _buildAccountTypesMasterView(FundAccountProvider provider) {
     final types = provider.accountTypes;
+    final canDelete = _canDelete(context);
 
     return Column(
       key: const ValueKey('account_types_master_view'),
@@ -801,14 +807,16 @@ class _FinanceMasterDataPageState extends State<FinanceMasterDataPage> {
                                 typeToEdit: type,
                               ),
                             ),
-                            SizedBox(width: 8.w),
-                            IconButton(
-                              icon: Icon(Icons.delete_outline_rounded, size: 15.sp, color: FinDT.danger),
-                              tooltip: 'Delete Type',
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                              onPressed: () => _confirmDeleteAccountType(context, provider, type, linkedAccounts),
-                            ),
+                            if (canDelete) ...[
+                              SizedBox(width: 8.w),
+                              IconButton(
+                                icon: Icon(Icons.delete_outline_rounded, size: 15.sp, color: FinDT.danger),
+                                tooltip: 'Delete Type',
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
+                                onPressed: () => _confirmDeleteAccountType(context, provider, type, linkedAccounts),
+                              ),
+                            ],
                           ],
                         ),
                     ],
@@ -1154,11 +1162,12 @@ class _CategoryExpansionCardState extends State<_CategoryExpansionCard> {
                     tooltip: 'Add Subcategory Type',
                     onPressed: () => _showAddTypeDialog(context),
                   ),
-                  IconButton(
-                    icon: Icon(Icons.delete_outline_rounded, size: 18.sp, color: FinDT.danger),
-                    tooltip: 'Delete Category',
-                    onPressed: () => _confirmDeleteCategory(context),
-                  ),
+                  if (_canDelete(context))
+                    IconButton(
+                      icon: Icon(Icons.delete_outline_rounded, size: 18.sp, color: FinDT.danger),
+                      tooltip: 'Delete Category',
+                      onPressed: () => _confirmDeleteCategory(context),
+                    ),
                   Icon(
                     _isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
                     size: 20.sp,
@@ -1228,11 +1237,16 @@ class _CategoryExpansionCardState extends State<_CategoryExpansionCard> {
               ),
             ),
           ),
-          SizedBox(width: 6.w),
-          InkWell(
-            onTap: () => _confirmDeleteType(context, type),
-            child: Icon(Icons.close, size: 14.sp, color: FinDT.textSecondary),
-          ),
+          if (_canDelete(context)) ...[
+            SizedBox(width: 6.w),
+            Tooltip(
+              message: 'Delete Type',
+              child: InkWell(
+                onTap: () => _confirmDeleteType(context, type),
+                child: Icon(Icons.close, size: 14.sp, color: FinDT.textSecondary),
+              ),
+            ),
+          ],
         ],
       ),
     );
