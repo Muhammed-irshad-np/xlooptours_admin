@@ -228,8 +228,12 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
         }
         return;
       }
-      
+
       if (mounted) {
+        AppSnackBar.showSuccess(
+          context,
+          'Vehicle detail for ${vehicle.make} ${vehicle.model} deleted successfully.',
+        );
         await ActivityLogger.log(
           context,
           title: 'Vehicle Deleted',
