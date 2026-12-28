@@ -6,6 +6,8 @@ import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_documents
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_entity.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/providers/vehicle_provider.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/widgets/expiry_date_check.dart';
+import 'package:xloop_invoice/core/widgets/confirm_save_dialog.dart';
+import 'package:xloop_invoice/widgets/confirm_document_details.dart';
 import 'package:xloop_invoice/widgets/custom_date_picker.dart';
 
 class AuthorizeDriverToVehicleDialog extends StatefulWidget {
@@ -58,6 +60,32 @@ class _AuthorizeDriverToVehicleDialogState
       AppSnackBar.showError(context, dateError);
       return;
     }
+
+    final confirmed = await showConfirmSaveDialog(
+      context: context,
+      title: 'Confirm Tafweed Authorization',
+      entityName:
+          '${widget.vehicle.make} ${widget.vehicle.model} (${widget.vehicle.plateNumber})',
+      sections: [
+        documentConfirmSection(
+          title: 'Tafweed',
+          details: [
+            ConfirmDetailEntry(
+              label: 'Authorized driver',
+              value: context
+                  .read<EmployeeProvider>()
+                  .employees
+                  .where((e) => e.id == _selectedEmployeeId)
+                  .firstOrNull
+                  ?.fullName,
+            ),
+          ],
+          issueDate: _issuedDate ?? DateTime.now(),
+          newExpiry: _expiryDate,
+        ),
+      ],
+    );
+    if (confirmed != true || !mounted) return;
 
     setState(() => _isLoading = true);
 
