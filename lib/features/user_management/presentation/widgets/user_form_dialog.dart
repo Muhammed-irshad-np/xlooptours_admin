@@ -5,8 +5,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/rbac/rbac_manager.dart';
 import '../../../../core/utils/activity_logger.dart';
-import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../../core/utils/input_validators.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../employee/domain/entities/employee_entity.dart';
 import '../../../employee/presentation/providers/employee_provider.dart';
 import '../../domain/entities/managed_user_entity.dart';
@@ -27,6 +27,9 @@ class UserFormDialog extends StatefulWidget {
 class _UserFormDialogState extends State<UserFormDialog> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _emailController;
+
+  /// The login email filled in from the linked employee, if any.
+  String _suggestedEmail = '';
   late TextEditingController _nameController;
   late TextEditingController _passwordController;
   String? _selectedRoleId;
@@ -82,12 +85,21 @@ class _UserFormDialogState extends State<UserFormDialog> {
   /// Login email is separate: it is the Firebase Auth username.
   /// We prefill name/email from employee as a convenience when creating —
   /// admin can still change the login email before saving.
+  /// An email the admin typed is kept; one we suggested follows the employee.
+  void _suggestEmail(String email) {
+    final current = _emailController.text.trim();
+    if (current.isNotEmpty && current != _suggestedEmail) return;
+    _suggestedEmail = email;
+    _emailController.text = email;
+  }
+
   void _onEmployeeSelected(String? employeeId, List<EmployeeEntity> employees) {
     setState(() => _selectedEmployeeId = employeeId);
     if (employeeId == null) {
       // Unlinking drops the employee's name in favour of the admin's own.
       final own = _ownNameOrNull;
       if (own != null) _nameController.text = own;
+      if (widget.userToEdit == null) _suggestEmail('');
       return;
     }
     if (widget.userToEdit != null)
@@ -102,10 +114,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
     }
     if (match == null) return;
     _nameController.text = match.fullName;
-    // Suggest employee email as login username only if field empty
-    if (_emailController.text.trim().isEmpty && match.email.trim().isNotEmpty) {
-      _emailController.text = match.email.trim().toLowerCase();
-    }
+    _suggestEmail(match.email.trim().toLowerCase());
   }
 
   String? _selectedEmployeeContactEmail(List<EmployeeEntity> employees) {
