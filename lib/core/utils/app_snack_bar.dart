@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import 'message_duration.dart';
+
 /// Centralized snackbar utility that displays standardized, top-positioned
 /// floating toast notifications across the entire application.
 ///
@@ -68,7 +70,6 @@ class AppSnackBar {
     required String message,
     required Color backgroundColor,
     required IconData icon,
-    Duration duration = const Duration(seconds: 3),
   }) {
     // Remove any currently visible toast first
     _dismiss();
@@ -81,7 +82,7 @@ class AppSnackBar {
         message: message,
         backgroundColor: backgroundColor,
         icon: icon,
-        duration: duration,
+        duration: messageDuration(message),
         onDismiss: () {
           if (_currentEntry == entry) {
             _dismiss();
