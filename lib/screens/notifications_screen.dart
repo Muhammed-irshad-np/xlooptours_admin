@@ -24,6 +24,21 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   bool _isSearching = false;
 
   @override
+  void initState() {
+    super.initState();
+    // Older maintenance entries name their driver and alert from vehicle
+    // and employee data; load it if this screen was opened first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final vehicles = context.read<VehicleProvider>();
+      if (vehicles.vehicles.isEmpty) vehicles.fetchAllVehicles();
+      vehicles.ensureMaintenanceTypesLoaded();
+      final employees = context.read<EmployeeProvider>();
+      if (employees.employees.isEmpty) employees.fetchAllEmployees();
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
@@ -48,21 +63,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         border: InputBorder.none,
       ),
     );
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    // Older maintenance entries name their driver and alert from vehicle
-    // and employee data; load it if this screen was opened first.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final vehicles = context.read<VehicleProvider>();
-      if (vehicles.vehicles.isEmpty) vehicles.fetchAllVehicles();
-      vehicles.ensureMaintenanceTypesLoaded();
-      final employees = context.read<EmployeeProvider>();
-      if (employees.employees.isEmpty) employees.fetchAllEmployees();
-    });
   }
 
   @override
@@ -150,7 +150,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
           final query = _searchController.text;
           final matches = notifications
-              .where((n) => activityMatchesSearch(n, query))
+              .where(
+                (n) =>
+                    activityMatchesSearch(n, query) ||
+                    // Older maintenance entries show their driver and alert
+                    // on a line of their own.
+                    activityMatchesSearch(
+                      n,
+                      query,
+                      extraText: MaintenanceLogTrackingLine.textFor(
+                        n,
+                        vehicles: context.read<VehicleProvider>(),
+                        employees: context.read<EmployeeProvider>().employees,
+                        onlyWhenMissing: true,
+                      ),
+                    ),
+              )
               .toList();
           if (matches.isEmpty) {
             return Center(

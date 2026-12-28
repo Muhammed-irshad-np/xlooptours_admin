@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../employee/domain/entities/employee_entity.dart';
 import '../../../employee/presentation/providers/employee_provider.dart';
 import '../../../notifications/domain/entities/notification_entity.dart';
 import '../../domain/entities/maintenance_alert_id.dart';
@@ -190,15 +191,16 @@ class MaintenanceLogTrackingLine extends StatelessWidget {
     this.onlyWhenMissing = false,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    if (!MaintenanceLogTracking.appliesTo(entry)) {
-      return const SizedBox.shrink();
-    }
-    final vehicles = context.watch<VehicleProvider>();
-    final employees = context.watch<EmployeeProvider>().employees;
+  /// The text this line shows, or null when it shows nothing.
+  static String? textFor(
+    NotificationEntity entry, {
+    required VehicleProvider vehicles,
+    required List<EmployeeEntity> employees,
+    bool onlyWhenMissing = false,
+  }) {
+    if (!MaintenanceLogTracking.appliesTo(entry)) return null;
     final match = vehicles.vehicles.where((v) => v.id == entry.relatedId);
-    if (match.isEmpty) return const SizedBox.shrink();
+    if (match.isEmpty) return null;
 
     final tracking = MaintenanceLogTracking.resolve(
       title: entry.title,
@@ -212,19 +214,34 @@ class MaintenanceLogTrackingLine extends StatelessWidget {
         return (name == null || name.isEmpty) ? null : name;
       },
     );
-    if (tracking == null) return const SizedBox.shrink();
-    if (onlyWhenMissing && tracking.fromMessage) return const SizedBox.shrink();
+    if (tracking == null) return null;
+    if (onlyWhenMissing && tracking.fromMessage) return null;
     // Until employees load, an older entry's driver is unknown, not absent.
     if (!tracking.fromMessage &&
         employees.isEmpty &&
         tracking.driverName == null &&
         match.first.driverIdAt(entry.timestamp) != null) {
+      return null;
+    }
+    return tracking.label;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!MaintenanceLogTracking.appliesTo(entry)) {
       return const SizedBox.shrink();
     }
+    final text = textFor(
+      entry,
+      vehicles: context.watch<VehicleProvider>(),
+      employees: context.watch<EmployeeProvider>().employees,
+      onlyWhenMissing: onlyWhenMissing,
+    );
+    if (text == null) return const SizedBox.shrink();
 
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: SelectableText(tracking.label, style: style),
+      child: SelectableText(text, style: style),
     );
   }
 }
