@@ -803,6 +803,11 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     return null;
   }
 
+  static String _visaTypeLabel(VisaType type) => switch (type) {
+    VisaType.singleEntry => 'Single Entry',
+    VisaType.multipleEntry => 'Multiple Entry',
+  };
+
   Future<void> _saveEmployee() async {
     if (!validateAndRevealFirstError(_formKey.currentState!)) return;
     if (_isResigned.value && _resignationDate.value == null) {
@@ -901,7 +906,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
             ),
         ],
       ),
-      if (!_isExternal)
+      if (!_isExternal) ...[
         ConfirmDetailSection(
           title: 'Documents',
           icon: Icons.description_outlined,
@@ -913,6 +918,22 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
             ConfirmDetailEntry(
               label: 'Iqama Expiry',
               value: formatDateForConfirmation(_iqamaExpiryDate.value),
+            ),
+            ConfirmDetailEntry(
+              label: 'Bahrain Residence No.',
+              value: _bahrainResidenceNumberController.text.trim(),
+            ),
+            ConfirmDetailEntry(
+              label: 'Bahrain Residence Expiry',
+              value: formatDateForConfirmation(
+                _bahrainResidenceExpiryDate.value,
+              ),
+            ),
+            ConfirmDetailEntry(
+              label: 'Health Insurance Expiry',
+              value: formatDateForConfirmation(
+                _healthInsuranceExpiryDate.value,
+              ),
             ),
             ConfirmDetailEntry(
               label: 'Passport Name',
@@ -934,8 +955,113 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               label: 'License Expiry',
               value: formatDateForConfirmation(_licenseExpiryDate.value),
             ),
+            ConfirmDetailEntry(
+              label: 'License Country',
+              value: _licenseCountryController.text.trim(),
+            ),
+            if (_licenseNumberController.text.trim().isNotEmpty)
+              ConfirmDetailEntry(
+                label: 'License Type',
+                value: _selectedLicenseType.value == DrivingLicenseType.heavy
+                    ? 'Heavy'
+                    : 'Private',
+              ),
           ],
         ),
+        ConfirmDetailSection(
+          title: 'Saudi Visa',
+          icon: Icons.card_travel_outlined,
+          entries: [
+            ConfirmDetailEntry(
+              label: 'Visa No.',
+              value: _saudiVisaNumberController.text.trim(),
+            ),
+            ConfirmDetailEntry(
+              label: 'Expiry',
+              value: formatDateForConfirmation(_saudiVisaExpiryDate.value),
+            ),
+            if (_saudiVisaNumberController.text.trim().isNotEmpty)
+              ConfirmDetailEntry(
+                label: 'Type',
+                value: _visaTypeLabel(_selectedSaudiVisaType.value),
+              ),
+          ],
+        ),
+        ConfirmDetailSection(
+          title: 'Bahrain Visa',
+          icon: Icons.card_travel_outlined,
+          entries: [
+            ConfirmDetailEntry(
+              label: 'Visa No.',
+              value: _bahrainVisaNumberController.text.trim(),
+            ),
+            ConfirmDetailEntry(
+              label: 'Expiry',
+              value: formatDateForConfirmation(_bahrainVisaExpiryDate.value),
+            ),
+            if (_bahrainVisaNumberController.text.trim().isNotEmpty)
+              ConfirmDetailEntry(
+                label: 'Type',
+                value: _visaTypeLabel(_selectedBahrainVisaType.value),
+              ),
+          ],
+        ),
+        ConfirmDetailSection(
+          title: 'Dubai Visa',
+          icon: Icons.card_travel_outlined,
+          entries: [
+            ConfirmDetailEntry(
+              label: 'Visa No.',
+              value: _dubaiVisaNumberController.text.trim(),
+            ),
+            ConfirmDetailEntry(
+              label: 'Expiry',
+              value: formatDateForConfirmation(_dubaiVisaExpiryDate.value),
+            ),
+            if (_dubaiVisaNumberController.text.trim().isNotEmpty)
+              ConfirmDetailEntry(
+                label: 'Type',
+                value: _visaTypeLabel(_selectedDubaiVisaType.value),
+              ),
+          ],
+        ),
+        ConfirmDetailSection(
+          title: 'Qatar Visa',
+          icon: Icons.card_travel_outlined,
+          entries: [
+            ConfirmDetailEntry(
+              label: 'Visa No.',
+              value: _qatarVisaNumberController.text.trim(),
+            ),
+            ConfirmDetailEntry(
+              label: 'Expiry',
+              value: formatDateForConfirmation(_qatarVisaExpiryDate.value),
+            ),
+            if (_qatarVisaNumberController.text.trim().isNotEmpty)
+              ConfirmDetailEntry(
+                label: 'Type',
+                value: _visaTypeLabel(_selectedQatarVisaType.value),
+              ),
+          ],
+        ),
+        ConfirmDetailSection(
+          title: 'SIM Contacts',
+          icon: Icons.sim_card_outlined,
+          entries: [
+            for (final sim in _contactEntries.value.map((c) => c.toContact()))
+              if (sim.phoneNumber.isNotEmpty)
+                ConfirmDetailEntry(
+                  label: sim.label.isEmpty ? 'SIM' : sim.label,
+                  value: [
+                    '${sim.countryCode} ${sim.phoneNumber}',
+                    if (sim.rechargeExpiryDate != null)
+                      'recharge by '
+                          '${formatDateForConfirmation(sim.rechargeExpiryDate)}',
+                  ].join(', '),
+                ),
+          ],
+        ),
+      ],
       if (_isExternal && _isDriverPosition)
         ConfirmDetailSection(
           title: 'External Vehicle',
