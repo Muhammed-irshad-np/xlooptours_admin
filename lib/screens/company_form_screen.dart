@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:xloop_invoice/core/utils/app_snack_bar.dart';
 import 'package:provider/provider.dart';
 import '../features/company/domain/entities/company_entity.dart';
@@ -585,6 +586,13 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
     );
   }
 
+  /// Letters can't be typed in these fields. This catches the ones already
+  /// saved on older companies.
+  String? _digitsOnlyError(String? value, String label) =>
+      RegExp(r'^[0-9]*$').hasMatch(value?.trim() ?? '')
+      ? null
+      : '$label can only contain numbers';
+
   Widget _buildAddressSection() {
     return Card(
       child: Padding(
@@ -626,6 +634,9 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _buildingNumberController,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              validator: (value) => _digitsOnlyError(value, 'Building number'),
               decoration: const InputDecoration(
                 labelText: 'Building number',
                 border: OutlineInputBorder(),
@@ -644,6 +655,9 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _addressAdditionalController,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              validator: (value) => _digitsOnlyError(value, 'Address additional number'),
               decoration: const InputDecoration(
                 labelText: 'Address additional number',
                 border: OutlineInputBorder(),
@@ -653,6 +667,9 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _postalCodeController,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              validator: (value) => _digitsOnlyError(value, 'Postal code'),
               decoration: const InputDecoration(
                 labelText: 'Postal code',
                 border: OutlineInputBorder(),
