@@ -104,7 +104,9 @@ class EmployeeRemoteDataSourceImpl implements EmployeeRemoteDataSource {
         .collection('employees')
         .doc(employeeId)
         .collection('document_renewals')
-        .get();
+        // On a poor connection the local copy answers instead, which is empty
+        // and would look like the employee has no renewals.
+        .get(const GetOptions(source: Source.server));
 
     final renewals = snapshot.docs
         .map((doc) => DocumentRenewalModel.fromJson(doc.data()))
