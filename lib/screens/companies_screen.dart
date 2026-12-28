@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
 import '../features/company/domain/entities/company_entity.dart';
+import '../features/company/domain/services/company_search.dart';
 import '../features/company/presentation/providers/company_provider.dart';
 import '../widgets/responsive_layout.dart';
 
@@ -25,6 +26,14 @@ class CompaniesScreen extends StatefulWidget {
 
 class _CompaniesScreenState extends State<CompaniesScreen> {
   bool _showInactive = false;
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -149,7 +158,46 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
           ),
         ],
       ),
-      body: Consumer<CompanyProvider>(
+      body: Column(
+        children: [
+          _buildSearchField(),
+          Expanded(child: _buildCompanies(isSuperAdmin)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchField() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: TextField(
+        controller: _searchController,
+        decoration: InputDecoration(
+          hintText: 'Search by company name, ID, VAT number, email...',
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _searchController.text.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.clear),
+                  tooltip: 'Clear search',
+                  onPressed: () => setState(() {
+                    _searchController.clear();
+                    _searchQuery = '';
+                  }),
+                ),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 12,
+          ),
+        ),
+        onChanged: (value) => setState(() => _searchQuery = value.trim()),
+      ),
+    );
+  }
+
+  Widget _buildCompanies(bool isSuperAdmin) {
+    return Consumer<CompanyProvider>(
         builder: (context, provider, child) {
           if (provider.isLoading && provider.companies.isEmpty) {
             return const Center(child: CircularProgressIndicator());
@@ -166,6 +214,11 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
 
           final companies = provider.companies;
           final filteredCompanies = companies.where((c) {
+            // A search covers both statuses, so an inactive company is found
+            // too instead of being added a second time.
+            if (_searchQuery.isNotEmpty) {
+              return companyMatchesSearch(c, _searchQuery);
+            }
             if (_showInactive) return c.status == 'INACTIVE';
             return c.status == 'ACTIVE';
           }).toList();
@@ -180,6 +233,8 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
                   Text(
                     companies.isEmpty
                         ? 'No companies yet'
+                        : _searchQuery.isNotEmpty
+                        ? 'No companies match your search'
                         : 'No companies match the filter',
                     style: const TextStyle(fontSize: 18, color: Colors.grey),
                   ),
@@ -216,7 +271,6 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
             ),
           );
         },
-      ),
     );
   }
 
