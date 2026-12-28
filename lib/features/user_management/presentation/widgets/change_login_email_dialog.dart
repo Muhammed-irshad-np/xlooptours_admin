@@ -118,9 +118,8 @@ class _ChangeLoginEmailDialogState extends State<ChangeLoginEmailDialog> {
               ),
               const Divider(height: 28),
 
-              TextFormField(
-                initialValue: widget.user.email,
-                readOnly: true,
+              // Text rather than a text field, so a long email wraps.
+              InputDecorator(
                 decoration: InputDecoration(
                   labelText: 'Current login email',
                   prefixIcon: const Icon(Icons.lock_outline),
@@ -130,6 +129,7 @@ class _ChangeLoginEmailDialogState extends State<ChangeLoginEmailDialog> {
                     borderRadius: BorderRadius.circular(8.r),
                   ),
                 ),
+                child: Text(widget.user.email),
               ),
               SizedBox(height: 16.h),
 
