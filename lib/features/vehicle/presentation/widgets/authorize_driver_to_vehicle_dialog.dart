@@ -5,6 +5,7 @@ import 'package:xloop_invoice/features/employee/presentation/providers/employee_
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_documents.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_entity.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/providers/vehicle_provider.dart';
+import 'package:xloop_invoice/features/vehicle/presentation/widgets/expiry_date_check.dart';
 import 'package:xloop_invoice/widgets/custom_date_picker.dart';
 
 class AuthorizeDriverToVehicleDialog extends StatefulWidget {
@@ -46,6 +47,15 @@ class _AuthorizeDriverToVehicleDialogState
 
     if (_selectedEmployeeId == null) {
       AppSnackBar.showWarning(context, 'Please select an employee');
+      return;
+    }
+
+    final dateError = tafweedDatesError(
+      _issuedDate ?? DateTime.now(),
+      _expiryDate!,
+    );
+    if (dateError != null) {
+      AppSnackBar.showError(context, dateError);
       return;
     }
 
