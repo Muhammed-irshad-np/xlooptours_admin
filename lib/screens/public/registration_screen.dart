@@ -17,6 +17,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/services.dart';
+import 'package:xloop_invoice/core/utils/has_letter.dart';
 
 class RegistrationScreen extends StatefulWidget {
   final String? companyId;
@@ -74,6 +75,10 @@ class _RegistrationScreenState extends State<RegistrationScreen>
     'company_name': {'en': 'Company Name', 'ar': 'اسم الشركة'},
     'applicant_name': {'en': 'Applicant Name', 'ar': 'اسم مقدم الطلب'},
     'full_name': {'en': 'Full Name', 'ar': 'الاسم الكامل'},
+    'name_needs_letter': {
+      'en': 'Name must contain at least one letter',
+      'ar': 'يجب أن يحتوي الاسم على حرف واحد على الأقل',
+    },
     'whatsapp_number': {'en': 'Contact Number', 'ar': 'رقم التواصل'},
     'search': {'en': 'Search', 'ar': 'بحث'},
     'start_typing': {
@@ -150,6 +155,11 @@ class _RegistrationScreenState extends State<RegistrationScreen>
       return _translations[key]?['ar'] ?? key;
     }
     return _translations[key]?['en'] ?? key;
+  }
+
+  String? _validateName(String? value) {
+    if (value == null || value.trim().isEmpty) return _tr('required');
+    return hasLetter(value) ? null : _tr('name_needs_letter');
   }
 
   String _getMobileDescKey() {
@@ -787,6 +797,7 @@ class _RegistrationScreenState extends State<RegistrationScreen>
                               controller: _nameController,
                               label: _tr('full_name'),
                               icon: Icons.person_outline_rounded,
+                              validator: _validateName,
                             ),
                             SizedBox(height: 15.h),
                             _buildDesktopInput(
@@ -1579,6 +1590,7 @@ class _RegistrationScreenState extends State<RegistrationScreen>
                       controller: _nameController,
                       label: _tr('full_name'),
                       icon: Icons.person_outline_rounded,
+                      validator: _validateName,
                       isRequired: true,
                     ),
                     SizedBox(height: 10.h),

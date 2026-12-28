@@ -14,6 +14,7 @@ import '../core/utils/phone_parts.dart';
 import '../core/widgets/confirm_save_dialog.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../core/utils/capitalize_first_letter_formatter.dart';
+import '../core/utils/has_letter.dart';
 
 class CustomerFormScreen extends StatefulWidget {
   final CustomerEntity? customer;
@@ -436,9 +437,14 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
                       border: OutlineInputBorder(),
                       prefixIcon: Icon(Icons.person),
                     ),
-                    validator: (value) => value == null || value.trim().isEmpty
-                        ? 'Enter first name'
-                        : null,
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Enter first name';
+                      }
+                      return hasLetter(value)
+                          ? null
+                          : 'First name must contain at least one letter';
+                    },
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -452,6 +458,10 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
                       border: OutlineInputBorder(),
                       prefixIcon: Icon(Icons.person_outline),
                     ),
+                    validator: (value) =>
+                        value == null || value.trim().isEmpty || hasLetter(value)
+                        ? null
+                        : 'Last name must contain at least one letter',
                   ),
                 ),
               ],
