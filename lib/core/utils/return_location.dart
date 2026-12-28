@@ -10,3 +10,14 @@ String safeReturnLocation(String? from) {
   }
   return from;
 }
+
+/// The login page for someone who is not signed in. It remembers [current]
+/// so login can return there, but not after a logout: whoever signs in next
+/// starts on the dashboard, not in the previous user's module.
+String loginLocation(Uri current, {required bool loggedOut}) {
+  if (loggedOut || current.path == '/') return '/login';
+  return Uri(
+    path: '/login',
+    queryParameters: {'from': current.toString()},
+  ).toString();
+}

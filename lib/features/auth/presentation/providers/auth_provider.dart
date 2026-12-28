@@ -41,11 +41,19 @@ class AuthProvider extends ChangeNotifier {
   bool get isResolvingSession => _isResolvingSession;
   String? get errorMessage => _errorMessage;
 
+  bool _hasLoggedOut = false;
+
+  /// True from pressing Logout until the next sign-in. A session that ended
+  /// by itself doesn't count.
+  bool get hasLoggedOut => _hasLoggedOut;
+
   void _init() {
     // Do not trust a synchronous Firebase user without role resolution.
     // Wait for authStateChanges which loads roles / enforces allow-list.
     _authSubscription = _getAuthStateChanges.call().listen((user) {
       _user = user;
+      // Not while a logout is still running.
+      if (user != null && !_isLoading) _hasLoggedOut = false;
       _isResolvingSession = false;
       if (user != null) {
         _startPresenceHeartbeat();
@@ -77,7 +85,7 @@ class AuthProvider extends ChangeNotifier {
   /// Daily cutoff passed while the app was open: log out and reload so the
   /// next login also runs the latest deployed build (web).
   Future<void> _expireSession() async {
-    await logout();
+    await _endSession();
     _errorMessage = 'Your session has expired. Please log in again.';
     notifyListeners();
     reloadPage();
@@ -110,6 +118,7 @@ class AuthProvider extends ChangeNotifier {
       },
       (user) {
         _user = user;
+        _hasLoggedOut = false;
         _errorMessage = null;
         _isResolvingSession = false;
         _startPresenceHeartbeat();
@@ -120,6 +129,12 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    // Set first: signing out already sends the router to the login page.
+    _hasLoggedOut = true;
+    await _endSession();
+  }
+
+  Future<void> _endSession() async {
     _setLoading(true);
     _stopPresenceHeartbeat();
     await _signOut(NoParams());
