@@ -504,23 +504,60 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
                       ),
                       if (company.email != null)
                         _buildDetailRow('Email', company.email!, Icons.email),
-                      if (company.city != null)
-                        _buildDetailRow(
-                          'City',
-                          company.city!,
-                          Icons.location_city,
-                        ),
+                      _buildDetailRow(
+                        'VAT Treatment',
+                        company.vatRegisteredInKSA
+                            ? 'VAT registered in KSA'
+                            : 'Not VAT registered in KSA',
+                        Icons.receipt_long,
+                      ),
                       if (company.taxRegistrationNumber != null)
                         _buildDetailRow(
                           'VAT Number',
                           company.taxRegistrationNumber!,
                           Icons.receipt,
                         ),
-                      if (company.streetAddress != null)
+                      // The address, in the order of the company form.
+                      _buildDetailRow(
+                        'Country',
+                        company.country ?? '',
+                        Icons.flag,
+                      ),
+                      _buildDetailRow(
+                        'City',
+                        company.city ?? '',
+                        Icons.location_city,
+                      ),
+                      _buildDetailRow(
+                        'Street address',
+                        company.streetAddress ?? '',
+                        Icons.location_on,
+                      ),
+                      _buildDetailRow(
+                        'Building number',
+                        company.buildingNumber ?? '',
+                        Icons.home,
+                      ),
+                      _buildDetailRow(
+                        'District',
+                        company.district ?? '',
+                        Icons.map,
+                      ),
+                      _buildDetailRow(
+                        'Address additional number',
+                        company.addressAdditionalNumber ?? '',
+                        Icons.add_location_alt,
+                      ),
+                      _buildDetailRow(
+                        'Postal code',
+                        company.postalCode ?? '',
+                        Icons.local_post_office,
+                      ),
+                      if (company.usesCaseCode)
                         _buildDetailRow(
-                          'Address',
-                          company.streetAddress!,
-                          Icons.location_on,
+                          'Case Code Label',
+                          company.caseCodeLabel ?? '',
+                          Icons.label_outline,
                         ),
                       if (company.usesCaseCode)
                         _buildDetailRow(
