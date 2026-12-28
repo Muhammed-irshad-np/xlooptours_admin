@@ -13,6 +13,7 @@ import '../core/utils/capitalize_first_letter_formatter.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../core/utils/has_letter.dart';
 import '../core/utils/input_validators.dart';
+import '../core/utils/case_code.dart';
 
 class CompanyFormScreen extends StatefulWidget {
   final CompanyEntity? company;
@@ -334,9 +335,9 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
   }
 
   void _addCaseCode() {
-    final code = _newCaseCodeController.text.trim();
+    final code = formatCaseCode(_newCaseCodeController.text.trim());
     if (code.isNotEmpty) {
-      if (!_caseCodes.value.contains(code)) {
+      if (!_caseCodes.value.any((c) => sameCaseCode(c, code))) {
         _caseCodes.value = [..._caseCodes.value, code]
           ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
         _newCaseCodeController.clear();
@@ -631,6 +632,8 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
                       Expanded(
                         child: TextFormField(
                           controller: _newCaseCodeController,
+                          textCapitalization: TextCapitalization.characters,
+                          inputFormatters: const [CaseCodeFormatter()],
                           decoration: const InputDecoration(
                             labelText: 'Add Case Code',
                             hintText: 'e.g. OW-A12',
