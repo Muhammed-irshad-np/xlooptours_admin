@@ -11,6 +11,7 @@ import '../core/widgets/duplicate_check.dart';
 import '../core/utils/capitalize_first_letter_formatter.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../core/utils/has_letter.dart';
+import '../core/utils/input_validators.dart';
 
 class CompanyFormScreen extends StatefulWidget {
   final CompanyEntity? company;
@@ -507,6 +508,13 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
                 prefixIcon: Icon(Icons.email),
               ),
               keyboardType: TextInputType.emailAddress,
+              // The email is optional, but what is entered must be one.
+              validator: (value) =>
+                  value == null ||
+                      value.trim().isEmpty ||
+                      InputValidators.isValidEmail(value)
+                  ? null
+                  : 'Please enter a valid email address.',
             ),
             const SizedBox(height: 16),
             const Text(
