@@ -10,6 +10,7 @@ import '../core/widgets/confirm_save_dialog.dart';
 import '../core/widgets/duplicate_check.dart';
 import '../core/utils/capitalize_first_letter_formatter.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
+import '../core/utils/has_letter.dart';
 
 class CompanyFormScreen extends StatefulWidget {
   final CompanyEntity? company;
@@ -488,9 +489,14 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.business),
               ),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Enter company name'
-                  : null,
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Enter company name';
+                }
+                return hasLetter(value)
+                    ? null
+                    : 'Company name must contain at least one letter';
+              },
             ),
             const SizedBox(height: 16),
             TextFormField(
