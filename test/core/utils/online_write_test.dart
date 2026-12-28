@@ -76,6 +76,10 @@ class _Doc implements DocumentReference<Map<String, dynamic>> {
   final String path;
 
   @override
+  CollectionReference<Map<String, dynamic>> collection(String name) =>
+      _Collection('$path/$name');
+
+  @override
   dynamic noSuchMethod(Invocation i) =>
       throw UnimplementedError('${i.memberName}');
 }

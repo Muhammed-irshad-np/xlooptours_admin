@@ -5,6 +5,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:xloop_invoice/features/auth/domain/entities/user_entity.dart';
 import 'package:xloop_invoice/features/auth/presentation/providers/auth_provider.dart';
+import 'package:xloop_invoice/features/employee/domain/entities/employee_entity.dart';
+import 'package:xloop_invoice/features/employee/presentation/providers/employee_provider.dart';
+import 'package:xloop_invoice/features/vehicle/domain/entities/maintenance_type_entity.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_documents.dart';
 import 'package:xloop_invoice/features/vehicle/domain/entities/vehicle_entity.dart';
 import 'package:xloop_invoice/features/vehicle/presentation/providers/vehicle_provider.dart';
@@ -19,9 +22,23 @@ class _Auth extends ChangeNotifier implements AuthProvider {
   dynamic noSuchMethod(Invocation i) => null;
 }
 
+class _Employees extends ChangeNotifier implements EmployeeProvider {
+  @override
+  List<EmployeeEntity> get employees => const [];
+
+  @override
+  Future<void> fetchAllEmployees() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
+}
+
 class _Vehicles extends ChangeNotifier implements VehicleProvider {
   @override
   List<VehicleEntity> get vehicles => [_vehicle];
+
+  @override
+  List<MaintenanceTypeEntity> get maintenanceTypes => const [];
 
   @override
   bool get isLoading => false;
@@ -72,6 +89,9 @@ void main() {
         MultiProvider(
           providers: [
             ChangeNotifierProvider<AuthProvider>(create: (_) => _Auth()),
+            ChangeNotifierProvider<EmployeeProvider>(
+              create: (_) => _Employees(),
+            ),
             ChangeNotifierProvider<VehicleProvider>(create: (_) => _Vehicles()),
           ],
           child: ScreenUtilInit(
