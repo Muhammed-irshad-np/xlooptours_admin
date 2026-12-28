@@ -44,16 +44,36 @@ class OdometerReviewScreen extends StatefulWidget {
 
 class _OdometerReviewScreenState extends State<OdometerReviewScreen> {
   bool _showStale = true;
+  late bool _loadingVehicles;
+  bool _vehiclesFailed = false;
 
   @override
   void initState() {
     super.initState();
+    _loadingVehicles = context.read<VehicleProvider>().vehicles.isEmpty;
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
   Future<void> _load() async {
-    final vehicles = context.read<VehicleProvider>().vehicles;
-    await context.read<OdometerProvider>().loadReviewQueue(vehicles);
+    final vehicleProvider = context.read<VehicleProvider>();
+    final odometerProvider = context.read<OdometerProvider>();
+    // Opened right after a page refresh, nothing may have loaded them yet.
+    // Without them the queue would be empty and claim nothing needs review.
+    if (vehicleProvider.vehicles.isEmpty) {
+      setState(() {
+        _loadingVehicles = true;
+        _vehiclesFailed = false;
+      });
+      await vehicleProvider.fetchAllVehicles();
+      if (!mounted) return;
+      setState(() {
+        _loadingVehicles = false;
+        // The provider swallows load errors and leaves its list empty.
+        _vehiclesFailed = vehicleProvider.vehicles.isEmpty;
+      });
+      if (_vehiclesFailed) return;
+    }
+    await odometerProvider.loadReviewQueue(vehicleProvider.vehicles);
   }
 
   @override
@@ -99,8 +119,10 @@ class _OdometerReviewScreenState extends State<OdometerReviewScreen> {
           ),
         ],
       ),
-      body: provider.isLoading && items.isEmpty
+      body: _loadingVehicles || (provider.isLoading && items.isEmpty)
           ? const Center(child: CircularProgressIndicator())
+          : _vehiclesFailed
+          ? _loadFailed('The vehicle list could not be loaded.')
           : provider.queueError != null
           ? _loadFailed(provider.queueError!)
           : items.isEmpty

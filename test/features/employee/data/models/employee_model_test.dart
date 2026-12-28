@@ -98,6 +98,45 @@ void main() {
     });
   });
 
+  group('resignation', () {
+    test('round-trips through JSON', () {
+      final model = EmployeeModel.fromJson(
+        baseJson()
+          ..['isActive'] = false
+          ..['isResigned'] = true
+          ..['resignationDate'] = '2026-09-30T00:00:00.000',
+      );
+
+      final restored = EmployeeModel.fromJson(model.toJson());
+
+      expect(restored.isResigned, isTrue);
+      expect(restored.isActive, isFalse);
+      expect(restored.resignationDate, DateTime(2026, 9, 30));
+    });
+
+    test('older records default to not resigned', () {
+      final model = EmployeeModel.fromJson(baseJson());
+
+      expect(model.isResigned, isFalse);
+      expect(model.resignationDate, isNull);
+    });
+
+    test('copyWith can clear the resignation date', () {
+      final resigned = EmployeeModel.fromJson(baseJson()).copyWith(
+        isResigned: true,
+        resignationDate: DateTime(2026, 9, 30),
+      );
+
+      final reinstated = resigned.copyWith(
+        isResigned: false,
+        clearResignationDate: true,
+      );
+
+      expect(reinstated.isResigned, isFalse);
+      expect(reinstated.resignationDate, isNull);
+    });
+  });
+
   group('isDriver', () {
     test('matches any driver position label', () {
       for (final position in ['Driver', 'External Driver', 'Senior driver']) {
@@ -109,6 +148,60 @@ void main() {
     test('is false for non-driving positions', () {
       final model = EmployeeModel.fromJson(baseJson()..['position'] = 'CFO');
       expect(model.isDriver, isFalse);
+    });
+  });
+
+  group('first and last name', () {
+    test('round-trips through JSON', () {
+      final json = EmployeeModel.fromJson(
+        baseJson()
+          ..['fullName'] = 'Mohammed Ali'
+          ..['firstName'] = 'Mohammed'
+          ..['lastName'] = 'Ali',
+      ).toJson();
+
+      final restored = EmployeeModel.fromJson(json);
+      expect(restored.fullName, 'Mohammed Ali');
+      expect(restored.firstName, 'Mohammed');
+      expect(restored.lastName, 'Ali');
+    });
+
+    test('are null for employees saved before the name was split', () {
+      final model = EmployeeModel.fromJson(baseJson());
+
+      expect(model.fullName, 'Wahid');
+      expect(model.firstName, isNull);
+      expect(model.lastName, isNull);
+    });
+  });
+
+  group('employeeCode', () {
+    test('round-trips through JSON', () {
+      final model = EmployeeModel.fromJson(
+        baseJson()..['employeeCode'] = 'EMP#X1001',
+      );
+
+      expect(model.employeeCode, 'EMP#X1001');
+      expect(model.toJson()['employeeCode'], 'EMP#X1001');
+    });
+
+    test('is left out of JSON when not yet assigned', () {
+      // update() must never overwrite an existing code with null.
+      final json = EmployeeModel.fromJson(baseJson()).toJson();
+
+      expect(json.containsKey('employeeCode'), isFalse);
+    });
+
+    test('survives fromEntity and copyWith', () {
+      final model = EmployeeModel.fromEntity(
+        EmployeeModel.fromJson(baseJson()).copyWith(employeeCode: 'EMP#X1002'),
+      ).copyWith(fullName: 'Renamed');
+
+      expect(model.employeeCode, 'EMP#X1002');
+    });
+
+    test('formats with the EMP#X prefix', () {
+      expect(EmployeeCode.format(EmployeeCode.firstNumber), 'EMP#X1001');
     });
   });
 }

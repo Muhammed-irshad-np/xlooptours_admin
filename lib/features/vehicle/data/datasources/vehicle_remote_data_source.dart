@@ -5,7 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:xloop_invoice/features/vehicle/data/models/vehicle_settings_model.dart';
 
+import '../../../../core/utils/network_timeout.dart';
+import '../../../../core/utils/online_write.dart';
+import '../../domain/entities/maintenance_service_type.dart';
 import '../../domain/entities/vehicle_entity.dart';
+import '../../domain/entities/vehicle_in_use.dart';
 import '../models/vehicle_model.dart';
 import '../models/vehicle_make_model.dart';
 import '../models/maintenance_type_model.dart';
@@ -72,10 +76,8 @@ class VehicleRemoteDataSourceImpl implements VehicleRemoteDataSource {
 
   @override
   Future<void> insertVehicle(VehicleModel vehicle) async {
-    await firestore
-        .collection('vehicles')
-        .doc(vehicle.id)
-        .set(vehicle.toJson());
+    final ref = firestore.collection('vehicles').doc(vehicle.id);
+    await writeOnline(firestore, (txn) => txn.set(ref, vehicle.toJson()));
   }
 
   @override
@@ -93,7 +95,8 @@ class VehicleRemoteDataSourceImpl implements VehicleRemoteDataSource {
     vehicleData.remove('maintenanceHistory');
     vehicleData.remove('maintenance');
 
-    await firestore.collection('vehicles').doc(vehicle.id).update(vehicleData);
+    final ref = firestore.collection('vehicles').doc(vehicle.id);
+    await writeOnline(firestore, (txn) => txn.update(ref, vehicleData));
   }
 
   @override
@@ -138,7 +141,18 @@ class VehicleRemoteDataSourceImpl implements VehicleRemoteDataSource {
 
   @override
   Future<void> deleteVehicle(String id) async {
-    await firestore.collection('vehicles').doc(id).delete();
+    final ref = firestore.collection('vehicles').doc(id);
+    // Checked on the stored copy, in the same transaction as the delete: the
+    // list a page loaded may be older than the vehicle's latest records.
+    // Carried out and thrown here for the same reason as in [modifyVehicle].
+    final reasons = await firestore.runTransaction((txn) async {
+      final snap = await txn.get(ref);
+      if (!snap.exists || snap.data() == null) return const <String>[];
+      final reasons = VehicleModel.fromJson(snap.data()!).inUseReasons;
+      if (reasons.isEmpty) txn.delete(ref);
+      return reasons;
+    });
+    if (reasons.isNotEmpty) throw VehicleInUseException(reasons);
   }
 
   String _getMimeType(String ext) {
@@ -193,12 +207,14 @@ class VehicleRemoteDataSourceImpl implements VehicleRemoteDataSource {
     final metadata = SettableMetadata(contentType: _getMimeType(ext));
 
     if (kIsWeb) {
-      await storageRef.putData(await file.readAsBytes(), metadata);
+      await awaitUpload(
+        storageRef.putData(await file.readAsBytes(), metadata),
+      );
     } else {
-      await storageRef.putFile(File(file.path), metadata);
+      await awaitUpload(storageRef.putFile(File(file.path), metadata));
     }
 
-    return await storageRef.getDownloadURL();
+    return await storageRef.getDownloadURL().withNetworkTimeout();
   }
 
   @override
@@ -253,12 +269,72 @@ class VehicleRemoteDataSourceImpl implements VehicleRemoteDataSource {
         .set(type.toJson());
   }
 
+  /// Saves [type]. When its name changed, the vehicles' maintenance records
+  /// that carry the old name are renamed in the same transaction, so the type
+  /// keeps its history and alerts (records link to their type by name).
   @override
   Future<void> updateMaintenanceType(MaintenanceTypeModel type) async {
-    await firestore
-        .collection('maintenance_types')
-        .doc(type.id)
-        .update(type.toJson());
+    final typeRef = firestore.collection('maintenance_types').doc(type.id);
+    final newName = type.name.trim();
+
+    final typesSnap = await firestore.collection('maintenance_types').get();
+    final clash = typesSnap.docs.any(
+      (d) =>
+          d.id != type.id &&
+          MaintenanceServiceType.matches(
+            (d.data()['name'] as String?) ?? '',
+            newName,
+          ),
+    );
+    if (clash) {
+      throw StateError('A maintenance type named "$newName" already exists.');
+    }
+
+    // Vehicles that may hold records of this type. Re-read and re-checked
+    // inside the transaction, so records added meanwhile are renamed too.
+    final vehiclesSnap = await firestore.collection('vehicles').get();
+    final candidateIds = vehiclesSnap.docs
+        .where((d) {
+          final history = d.data()['maintenanceHistory'];
+          return history is List && history.isNotEmpty;
+        })
+        .map((d) => d.id)
+        .toList();
+
+    // Errors thrown inside runTransaction reach Flutter web as a generic
+    // "Dart exception thrown", so they are carried out and rethrown here.
+    Object? txnError;
+    await firestore.runTransaction((txn) async {
+      final typeSnap = await txn.get(typeRef);
+      if (!typeSnap.exists) {
+        txnError = StateError('This maintenance type no longer exists.');
+        return;
+      }
+      final oldName = ((typeSnap.data()?['name'] as String?) ?? '').trim();
+
+      final vehicleSnaps = <DocumentSnapshot<Map<String, dynamic>>>[];
+      if (oldName.isNotEmpty && oldName != newName) {
+        for (final id in candidateIds) {
+          vehicleSnaps.add(
+            await txn.get(firestore.collection('vehicles').doc(id)),
+          );
+        }
+      }
+
+      for (final snap in vehicleSnaps) {
+        final renamed = MaintenanceServiceType.renameInHistory(
+          snap.data()?['maintenanceHistory'] as List<dynamic>?,
+          oldName,
+          newName,
+        );
+        if (renamed != null) {
+          txn.update(snap.reference, {'maintenanceHistory': renamed});
+        }
+      }
+      txn.update(typeRef, type.toJson());
+    });
+
+    if (txnError != null) throw txnError!;
   }
 
   @override

@@ -19,6 +19,7 @@ import '../features/auth/presentation/providers/auth_provider.dart';
 import '../core/utils/activity_logger.dart';
 import '../core/utils/change_diff_helper.dart';
 import 'searchable_dropdown.dart';
+import '../core/utils/capitalize_first_letter_formatter.dart';
 
 /// Special sentinel IDs for built-in extras that are not part of the
 /// Firestore-managed maintenance-type master list.
@@ -138,6 +139,7 @@ class _AddMaintenanceRecordDialogState
                           prefixIcon: Icon(Icons.storefront),
                         ),
                         textCapitalization: TextCapitalization.words,
+                        inputFormatters: const [CapitalizeFirstLetterFormatter()],
                         validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
                       ),
                       SizedBox(height: 12.h),
@@ -603,6 +605,15 @@ class _AddMaintenanceRecordDialogState
     return null;
   }
 
+  /// Cost is required so it isn't left blank by accident; 0 is accepted when
+  /// the service was free.
+  String? _validateCost(String? v) {
+    final text = v?.trim() ?? '';
+    if (text.isEmpty) return 'Required (enter 0 if no cost)';
+    if (double.tryParse(text) == null) return 'Invalid';
+    return null;
+  }
+
   /// Maps a [typeId] to the correct named field on [VehicleMaintenance].
   VehicleMaintenance _applyTypedRecord(
     VehicleMaintenance m,
@@ -718,6 +729,7 @@ class _AddMaintenanceRecordDialogState
                                 value: entry.maintenanceTypeId,
                                 labelText: 'Maintenance Type *',
                                 searchHint: 'Search maintenance type…',
+                                prefixIcon: Icon(Icons.search, size: 18.sp),
                                 items: [
                                   // Master types from Firestore, then the built-in extras
                                   ...types.map((t) => t.id),
@@ -876,8 +888,11 @@ class _AddMaintenanceRecordDialogState
                               child: TextFormField(
                                 controller: entry.costController,
                                 decoration: InputDecoration(
-                                  labelText: 'Cost (Optional)',
+                                  labelText: 'Cost *',
                                   prefixText: '\$ ',
+                                  helperText: 'Enter 0 if there was no cost',
+                                  helperMaxLines: 2,
+                                  errorMaxLines: 2,
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(8.r),
                                   ),
@@ -891,6 +906,7 @@ class _AddMaintenanceRecordDialogState
                                     RegExp(r'^\d*\.?\d*'),
                                   ),
                                 ],
+                                validator: _validateCost,
                               ),
                             ),
                             SizedBox(width: 16.w),

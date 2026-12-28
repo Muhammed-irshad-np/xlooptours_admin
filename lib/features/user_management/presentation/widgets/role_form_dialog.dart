@@ -4,7 +4,9 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/rbac/permission.dart';
+import '../../../../core/rbac/rbac_manager.dart';
 import '../../../../core/utils/activity_logger.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../domain/entities/role_entity.dart';
 import '../providers/user_management_provider.dart';
 
@@ -40,6 +42,13 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
   }
 
   Future<void> _submit() async {
+    if (!RbacManager.canManageRoles(context.read<AuthProvider>().user)) {
+      AppSnackBar.showError(
+        context,
+        'Access denied. You cannot change roles or permissions.',
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
 
     if (_selectedPermissions.isEmpty) {

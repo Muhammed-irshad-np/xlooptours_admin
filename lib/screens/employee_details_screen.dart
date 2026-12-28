@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -25,6 +27,10 @@ class EmployeeDetailsScreen extends StatelessWidget {
     if (date == null) return 'N/A';
     return DateFormat('MMM dd, yyyy').format(date);
   }
+
+  Color get _statusColor => employee.isResigned
+      ? Colors.red
+      : (employee.isActive ? Colors.green : Colors.grey);
 
   Future<void> _launchUrl(String? urlString) async {
     if (urlString == null || urlString.isEmpty) return;
@@ -133,6 +139,9 @@ class EmployeeDetailsScreen extends StatelessWidget {
                     (employee.imageUrl != null && employee.imageUrl!.isNotEmpty)
                     ? CachedNetworkImage(
                         imageUrl: employee.imageUrl!,
+                        // Drawn from the downloaded bytes. The default keeps a browser image
+                        // that some Flutter versions paint black when it is shown again.
+                        imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
                         fit: BoxFit.cover,
                         placeholder: (context, url) => const Center(
                           child: CircularProgressIndicator(strokeWidth: 3),
@@ -169,6 +178,28 @@ class EmployeeDetailsScreen extends StatelessWidget {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+                  if (employee.employeeCode != null) ...[
+                    SizedBox(height: 4.h),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.badge_outlined,
+                          size: 16.sp,
+                          color: Colors.blue,
+                        ),
+                        SizedBox(width: 4.w),
+                        SelectableText(
+                          employee.employeeCode!,
+                          style: TextStyle(
+                            fontSize: 14.sp,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.blue,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   SizedBox(height: 4.h),
                   Text(
                     employee.position,
@@ -187,24 +218,18 @@ class EmployeeDetailsScreen extends StatelessWidget {
                           vertical: 4.h,
                         ),
                         decoration: BoxDecoration(
-                          color: employee.isActive
-                              ? Colors.green.withValues(alpha: 0.1)
-                              : Colors.grey.withValues(alpha: 0.1),
+                          color: _statusColor.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8.r),
-                          border: Border.all(
-                            color: employee.isActive
-                                ? Colors.green
-                                : Colors.grey,
-                          ),
+                          border: Border.all(color: _statusColor),
                         ),
                         child: Text(
-                          employee.isActive ? 'Active' : 'Inactive',
+                          employee.isResigned
+                              ? 'Resigned'
+                              : (employee.isActive ? 'Active' : 'Inactive'),
                           style: TextStyle(
                             fontSize: 12.sp,
                             fontWeight: FontWeight.bold,
-                            color: employee.isActive
-                                ? Colors.green
-                                : Colors.grey,
+                            color: _statusColor,
                           ),
                         ),
                       ),
@@ -279,6 +304,13 @@ class EmployeeDetailsScreen extends StatelessWidget {
           Colors.orange,
         ),
       ],
+      if (employee.isResigned)
+        (
+          'Resignation Date',
+          _formatDate(employee.resignationDate),
+          Icons.logout,
+          Colors.red,
+        ),
     ].where((f) => f.$2.isNotEmpty).toList();
 
     return Card(

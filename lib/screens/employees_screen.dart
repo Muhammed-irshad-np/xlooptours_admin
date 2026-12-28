@@ -9,7 +9,6 @@ import '../features/employee/domain/entities/employee_entity.dart';
 import '../features/employee/domain/entities/employee_role_entity.dart';
 import '../features/employee/presentation/providers/employee_provider.dart';
 import '../features/notifications/presentation/providers/notification_provider.dart';
-import '../features/vehicle/domain/entities/vehicle_entity.dart';
 import '../features/vehicle/presentation/providers/vehicle_provider.dart';
 import '../features/xloop_vault/presentation/providers/vault_provider.dart';
 
@@ -18,7 +17,7 @@ import '../widgets/responsive_layout.dart';
 import 'employee_details_screen.dart';
 import 'employee_form_screen.dart';
 import 'employee_master_screen.dart';
-import 'employee_expiry_tracker_screen.dart';
+import 'home_pages.dart';
 import '../core/widgets/modern_app_bar.dart';
 import '../core/widgets/modern_tab_bar.dart';
 import '../core/utils/activity_logger.dart';
@@ -31,10 +30,12 @@ class EmployeesScreen extends StatefulWidget {
 }
 
 class _EmployeesScreenState extends State<EmployeesScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   List<EmployeeEntity> _allEmployees = [];
   String _searchQuery = '';
   late TabController _tabController;
+  late TabController _driverTabController;
+  final List<String> _driverSubTabs = const ['All', 'Internal', 'External'];
   bool _isAdmin = false;
   bool _isSuperAdmin = false;
 
@@ -66,12 +67,45 @@ class _EmployeesScreenState extends State<EmployeesScreen>
       _filterEmployees();
       if (mounted) setState(() {});
     });
+    _driverTabController = TabController(
+      length: _driverSubTabs.length,
+      vsync: this,
+    );
+    _driverTabController.addListener(() {
+      _filterEmployees();
+      if (mounted) setState(() {});
+    });
+    _employeeProvider = context.read<EmployeeProvider>()
+      ..addListener(_onEmployeesChanged);
     _loadEmployees();
+  }
+
+  late final EmployeeProvider _employeeProvider;
+
+  /// The table shows a filtered copy of the provider's list, so an edit made
+  /// elsewhere (e.g. a document updated from Action Items) would otherwise
+  /// leave the old employee in the row until the next reload. Opening Edit on
+  /// that stale row then saved the old document dates back over the new ones.
+  void _onEmployeesChanged() {
+    if (!mounted || _isLoading.value) return;
+    _allEmployees = _employeeProvider.employees;
+    _filterEmployees();
+  }
+
+  /// The provider's current copy of [employee], so Edit and View never open
+  /// with data that changed after the table was built.
+  EmployeeEntity _latest(EmployeeEntity employee) {
+    for (final e in _employeeProvider.employees) {
+      if (e.id == employee.id) return e;
+    }
+    return employee;
   }
 
   @override
   void dispose() {
+    _employeeProvider.removeListener(_onEmployeesChanged);
     _tabController.dispose();
+    _driverTabController.dispose();
     _isLoading.dispose();
     _statusFilter.dispose();
     _filteredEmployees.dispose();
@@ -152,7 +186,9 @@ class _EmployeesScreenState extends State<EmployeesScreen>
           .where(
             (e) =>
                 e.fullName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-                e.position.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+                (e.employeeCode ?? '')
+                    .toLowerCase()
+                    .contains(_searchQuery.toLowerCase()) ||
                 e.phoneNumber.contains(_searchQuery) ||
                 (e.externalVehicle?.plateNumber ?? '')
                     .toLowerCase()
@@ -176,7 +212,15 @@ class _EmployeesScreenState extends State<EmployeesScreen>
             .toSet();
         temp = temp.where((e) => positions.contains(e.position)).toList();
       } else if (selectedTab == 'Drivers') {
-        temp = temp.where((e) => e.isDriver).toList();
+        final subTab = _driverSubTabs[_driverTabController.index];
+        if (subTab == 'Internal') {
+          temp = temp.where((e) => e.isDriver && e.isInternal).toList();
+        } else if (subTab == 'External') {
+          temp = temp.where((e) => e.isDriver && e.isExternal).toList();
+        } else {
+          // 'All'
+          temp = temp.where((e) => e.isDriver).toList();
+        }
       } else if (selectedTab == 'External') {
         temp = temp.where((e) => e.isExternal).toList();
       }
@@ -189,7 +233,9 @@ class _EmployeesScreenState extends State<EmployeesScreen>
     final result = await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => EmployeeFormScreen(employee: employee),
+        builder: (context) => EmployeeFormScreen(
+          employee: employee == null ? null : _latest(employee),
+        ),
       ),
     );
 
@@ -223,14 +269,21 @@ class _EmployeesScreenState extends State<EmployeesScreen>
     );
 
     if (confirmed == true && mounted) {
-      await context.read<EmployeeProvider>().deleteEmployee(employee.id);
-      if (mounted) {
-        await ActivityLogger.log(
-          context,
-          title: 'Employee Deleted',
-          message: 'Employee ${employee.fullName} has been deleted.',
-          relatedId: employee.id,
-        );
+      try {
+        await context.read<EmployeeProvider>().deleteEmployee(employee.id);
+        if (mounted) {
+          AppSnackBar.showSuccess(context, 'Employee deleted successfully');
+          await ActivityLogger.log(
+            context,
+            title: 'Employee Deleted',
+            message: 'Employee ${employee.fullName} has been deleted.',
+            relatedId: employee.id,
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          AppSnackBar.showError(context, 'Error deleting employee: $e');
+        }
       }
       _loadEmployees();
     }
@@ -239,14 +292,24 @@ class _EmployeesScreenState extends State<EmployeesScreen>
   Future<void> _toggleStatus(EmployeeEntity employee, bool isActive) async {
     final updatedEmployee = employee.copyWith(isActive: isActive);
     if (mounted) {
-      await context.read<EmployeeProvider>().updateEmployee(updatedEmployee);
-      if (mounted) {
-        await ActivityLogger.log(
-          context,
-          title: 'Employee Status Updated',
-          message: 'Employee ${employee.fullName} is now ${isActive ? 'ACTIVE' : 'INACTIVE'}.',
-          relatedId: employee.id,
-        );
+      try {
+        await context.read<EmployeeProvider>().updateEmployee(updatedEmployee);
+        if (mounted) {
+          AppSnackBar.showSuccess(
+            context,
+            'Employee ${isActive ? 'activated' : 'deactivated'} successfully',
+          );
+          await ActivityLogger.log(
+            context,
+            title: 'Employee Status Updated',
+            message: 'Employee ${employee.fullName} is now ${isActive ? 'ACTIVE' : 'INACTIVE'}.',
+            relatedId: employee.id,
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          AppSnackBar.showError(context, 'Error updating employee status: $e');
+        }
       }
       _loadEmployees();
     }
@@ -262,12 +325,7 @@ class _EmployeesScreenState extends State<EmployeesScreen>
             padding: EdgeInsets.symmetric(vertical: 8.h),
             child: TextButton.icon(
               onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const EmployeeExpiryTrackerScreen(),
-                  ),
-                );
+                openHomePage(context, HomePage.employeeExpiries);
               },
               icon: Icon(Icons.filter_list_alt, size: 16.sp, color: Colors.blue[700]),
               label: Text(
@@ -279,7 +337,7 @@ class _EmployeesScreenState extends State<EmployeesScreen>
                 ),
               ),
               style: TextButton.styleFrom(
-                backgroundColor: Colors.blue.withOpacity(0.08),
+                backgroundColor: Colors.blue.withValues(alpha: 0.08),
                 padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8.r),
@@ -303,21 +361,28 @@ class _EmployeesScreenState extends State<EmployeesScreen>
           ? const EmployeeMasterScreen()
           : Column(
               children: [
+                if (_tabs[_tabController.index] == 'Drivers')
+                  _buildDriverSubTabs(),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                  padding: EdgeInsets.fromLTRB(
+                    16.w,
+                    _tabs[_tabController.index] == 'Drivers' ? 10.h : 16.h,
+                    16.w,
+                    12.h,
+                  ),
                   child: Row(
                     children: [
                       Expanded(
                         child: TextField(
                           decoration: InputDecoration(
-                            hintText: 'Search employees...',
+                            hintText: 'Search by name, code, phone...',
                             prefixIcon: const Icon(Icons.search),
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(12.r),
                             ),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 16.w,
+                              vertical: 12.h,
                             ),
                           ),
                           onChanged: (val) {
@@ -382,7 +447,7 @@ class _EmployeesScreenState extends State<EmployeesScreen>
                             child: EmployeeTable(
                               employees: filteredEmployees,
                               filterKey:
-                                  '$_searchQuery|${_tabController.index}|${_statusFilter.value}',
+                                  '$_searchQuery|${_tabController.index}|${_driverTabController.index}|${_statusFilter.value}',
                               canDelete: _isSuperAdmin,
                               onOpen: _showDetails,
                               onEdit: _navigateToForm,
@@ -397,9 +462,53 @@ class _EmployeesScreenState extends State<EmployeesScreen>
                 ),
               ],
             ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _navigateToForm(null),
-        child: const Icon(Icons.add),
+    );
+  }
+
+  Widget _buildDriverSubTabs() {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: SizedBox(
+          width: ResponsiveLayout.isMobile(context) ? double.infinity : 320.w,
+          child: Container(
+            padding: EdgeInsets.all(3.r),
+            decoration: BoxDecoration(
+              color: Colors.grey.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10.r),
+            ),
+            child: TabBar(
+              controller: _driverTabController,
+              indicatorSize: TabBarIndicatorSize.tab,
+              dividerColor: Colors.transparent,
+              indicator: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8.r),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 4.r,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+              labelColor: Theme.of(context).primaryColor,
+              unselectedLabelColor: Colors.grey[600],
+              labelStyle: TextStyle(
+                fontSize: 13.sp,
+                fontWeight: FontWeight.w700,
+              ),
+              unselectedLabelStyle: TextStyle(
+                fontSize: 13.sp,
+                fontWeight: FontWeight.w500,
+              ),
+              tabs: _driverSubTabs
+                  .map((t) => Tab(height: 32.h, text: t))
+                  .toList(),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -448,7 +557,7 @@ class _EmployeesScreenState extends State<EmployeesScreen>
       context,
       MaterialPageRoute(
         builder: (context) => EmployeeDetailsScreen(
-          employee: employee,
+          employee: _latest(employee),
         ),
       ),
     );

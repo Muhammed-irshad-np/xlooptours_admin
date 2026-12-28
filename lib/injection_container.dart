@@ -1,3 +1,4 @@
+import 'core/utils/connection_check.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:firebase_storage/firebase_storage.dart';
@@ -34,6 +35,7 @@ import 'features/employee/domain/repositories/employee_repository.dart';
 import 'features/employee/domain/usecases/delete_employee_usecase.dart';
 import 'features/employee/domain/usecases/get_all_employees_usecase.dart';
 import 'features/employee/domain/usecases/insert_employee_usecase.dart';
+import 'features/employee/domain/usecases/ensure_employee_codes_usecase.dart';
 import 'features/employee/domain/usecases/update_employee_usecase.dart';
 import 'features/employee/domain/usecases/upload_document_attachment_usecase.dart';
 import 'features/employee/domain/usecases/upload_employee_image_usecase.dart';
@@ -331,6 +333,7 @@ Future<void> init() async {
     () => EmployeeProvider(
       getAllEmployeesUseCase: sl(),
       insertEmployeeUseCase: sl(),
+      ensureEmployeeCodesUseCase: sl(),
       updateEmployeeUseCase: sl(),
       deleteEmployeeUseCase: sl(),
       uploadEmployeeImageUseCase: sl(),
@@ -346,6 +349,7 @@ Future<void> init() async {
   // UseCases
   sl.registerLazySingleton(() => GetAllEmployeesUseCase(sl()));
   sl.registerLazySingleton(() => InsertEmployeeUseCase(sl()));
+  sl.registerLazySingleton(() => EnsureEmployeeCodesUseCase(sl()));
   sl.registerLazySingleton(() => UpdateEmployeeUseCase(sl()));
   sl.registerLazySingleton(() => DeleteEmployeeUseCase(sl()));
   sl.registerLazySingleton(() => UploadEmployeeImageUseCase(sl()));
@@ -404,6 +408,7 @@ Future<void> init() async {
   sl.registerLazySingleton(() => DeleteVehicleUseCase(sl()));
   sl.registerLazySingleton(() => UploadVehicleImageUseCase(sl()));
   sl.registerLazySingleton(() => UploadVehicleDocumentUseCase(sl()));
+  sl.registerLazySingleton(() => ConnectionCheck(sl()));
   sl.registerLazySingleton(() => GetVehiclesNeedingOdometerUpdateUseCase());
   sl.registerLazySingleton(() => GetVehicleMaintenanceAlertsUseCase());
   sl.registerLazySingleton(() => GetVehicleFollowUpAlertsUseCase());
