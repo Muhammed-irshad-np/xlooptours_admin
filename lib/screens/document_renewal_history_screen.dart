@@ -50,7 +50,9 @@ class _DocumentRenewalHistoryScreenState
       await context.read<EmployeeProvider>().fetchDocumentRenewals(
         widget.employee.id,
       );
-      if (mounted && _failed) setState(() => _failed = false);
+      // Redraw here as well: on the live site the provider's own signal does
+      // not always reach this page, and the spinner then stayed.
+      if (mounted) setState(() => _failed = false);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
