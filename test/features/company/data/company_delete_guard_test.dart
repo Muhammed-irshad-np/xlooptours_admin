@@ -14,6 +14,13 @@ class _Firestore implements FirebaseFirestore {
       _Query(this, data[path] ?? const []);
 
   @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> handler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) => handler(_Txn(this));
+
+  @override
   dynamic noSuchMethod(Invocation i) =>
       throw UnimplementedError('${i.memberName}');
 }
@@ -25,14 +32,15 @@ class _Query implements CollectionReference<Map<String, dynamic>> {
   final List<Map<String, dynamic>> docs;
 
   @override
+  DocumentReference<Map<String, dynamic>> doc([String? path]) => _Ref();
+
+  @override
   Query<Map<String, dynamic>> limit(int limit) => this;
 
   @override
   Future<QuerySnapshot<Map<String, dynamic>>> get([GetOptions? options]) async {
     expect(options?.source, Source.server, reason: 'must not trust the cache');
-    if (db.offline) {
-      throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
-    }
+    expect(db.offline, isFalse, reason: 'would wait for the connection');
     return _Snapshot(docs.length);
   }
 
@@ -45,6 +53,32 @@ class _Query implements CollectionReference<Map<String, dynamic>> {
     }
     throw UnimplementedError('${i.memberName}');
   }
+}
+
+class _Txn implements Transaction {
+  _Txn(this.db);
+  final _Firestore db;
+
+  @override
+  Future<DocumentSnapshot<T>> get<T extends Object?>(
+    DocumentReference<T> ref,
+  ) async {
+    if (db.offline) {
+      throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+    }
+    return _Doc() as DocumentSnapshot<T>;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation i) =>
+      throw UnimplementedError('${i.memberName}');
+}
+
+// ignore: subtype_of_sealed_class
+class _Ref implements DocumentReference<Map<String, dynamic>> {
+  @override
+  dynamic noSuchMethod(Invocation i) =>
+      throw UnimplementedError('${i.memberName}');
 }
 
 class _Snapshot implements QuerySnapshot<Map<String, dynamic>> {

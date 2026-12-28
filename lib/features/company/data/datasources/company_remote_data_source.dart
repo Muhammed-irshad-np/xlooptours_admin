@@ -115,6 +115,9 @@ class CompanyRemoteDataSourceImpl implements CompanyRemoteDataSource {
     }
 
     try {
+      // Offline, a query waits for the connection and the delete would then
+      // go ahead by itself.
+      await checkOnline(firestore);
       final found = await Future.wait([
         // Customers are stored in 'travelers'.
         linked('travelers', 'companyId'),

@@ -1,20 +1,29 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xloop_invoice/core/error/exceptions.dart';
+import 'package:xloop_invoice/core/utils/online_write.dart';
 import 'package:xloop_invoice/features/company/data/datasources/company_remote_data_source.dart';
 import 'package:xloop_invoice/features/company/data/models/company_model.dart';
 import 'package:xloop_invoice/features/customer/data/datasources/customer_remote_data_source.dart';
 import 'package:xloop_invoice/features/customer/data/models/customer_model.dart';
+import 'package:xloop_invoice/features/employee/data/datasources/employee_remote_data_source.dart';
+import 'package:xloop_invoice/features/employee/data/models/employee_model.dart';
+import 'package:xloop_invoice/features/employee/domain/entities/employee_entity.dart';
 
 /// Fakes just enough of Firestore. A plain `set`, `update` or `delete` on a
 /// document is not implemented, so any write that could be queued offline
 /// fails the test with an UnimplementedError.
 class _Firestore implements FirebaseFirestore {
-  _Firestore({this.error});
+  _Firestore({this.error, this.failures = 1 << 30});
 
   final Object? error;
+
+  /// How many tries fail with [error] before one goes through.
+  final int failures;
+  int tries = 0;
   final List<String> writes = [];
 
   @override
@@ -27,9 +36,15 @@ class _Firestore implements FirebaseFirestore {
     Duration timeout = const Duration(seconds: 30),
     int maxAttempts = 5,
   }) async {
+    // The web SDK keeps trying in the background after the app gave up, so
+    // more than one attempt could still save once the connection is back.
+    expect(maxAttempts, 1);
+    // And it gives up on a request itself after 15 seconds.
+    expect(timeout, greaterThan(const Duration(seconds: 15)));
+    tries++;
     final txn = _Txn();
     final result = await handler(txn);
-    if (error != null) throw error!;
+    if (error != null && tries <= failures) throw error!;
     writes.addAll(txn.writes);
     return result;
   }
@@ -65,8 +80,29 @@ class _Doc implements DocumentReference<Map<String, dynamic>> {
       throw UnimplementedError('${i.memberName}');
 }
 
+// ignore: subtype_of_sealed_class
+class _Snapshot implements DocumentSnapshot<Map<String, dynamic>> {
+  @override
+  Map<String, dynamic>? data() => {'value': 1041};
+
+  @override
+  dynamic noSuchMethod(Invocation i) =>
+      throw UnimplementedError('${i.memberName}');
+}
+
+class _Storage implements FirebaseStorage {
+  @override
+  dynamic noSuchMethod(Invocation i) =>
+      throw UnimplementedError('${i.memberName}');
+}
+
 class _Txn implements Transaction {
   final List<String> writes = [];
+
+  @override
+  Future<DocumentSnapshot<T>> get<T extends Object?>(
+    DocumentReference<T> ref,
+  ) async => _Snapshot() as DocumentSnapshot<T>;
 
   @override
   Transaction set<T>(DocumentReference<T> ref, T data, [SetOptions? options]) {
@@ -103,9 +139,17 @@ final _customer = CustomerModel(
   createdAt: DateTime(2026),
 );
 
+final _employee = EmployeeModel.fromEntity(
+  EmployeeEntity.empty().copyWith(id: 'e1', fullName: 'Omar'),
+);
+
 Map<String, Future<void> Function()> _writes(_Firestore db) {
   final companies = CompanyRemoteDataSourceImpl(firestore: db);
   final customers = CustomerRemoteDataSourceImpl(firestore: db);
+  final employees = EmployeeRemoteDataSourceImpl(
+    firestore: db,
+    storage: _Storage(),
+  );
   return {
     'add company': () => companies.insertCompany(_company),
     'update company': () => companies.updateCompany(_company),
@@ -113,6 +157,8 @@ Map<String, Future<void> Function()> _writes(_Firestore db) {
     'add customer': () => customers.insertCustomer(_customer),
     'update customer': () => customers.updateCustomer(_customer),
     'delete customer': () => customers.deleteCustomer('t1'),
+    'add employee': () => employees.insertEmployee(_employee),
+    'update employee': () => employees.updateEmployee(_employee),
   };
 }
 
@@ -121,6 +167,14 @@ void main() {
     'no connection': FirebaseException(
       plugin: 'cloud_firestore',
       code: 'unavailable',
+    ),
+    'request timed out': FirebaseException(
+      plugin: 'cloud_firestore',
+      code: 'deadline-exceeded',
+    ),
+    'sign-in could not be renewed': FirebaseException(
+      plugin: 'cloud_firestore',
+      code: 'auth/network-request-failed',
     ),
     'timeout': TimeoutException('slow'),
   };
@@ -134,6 +188,7 @@ void main() {
           throwsA(isA<NetworkException>()),
         );
         expect(db.writes, isEmpty);
+        expect(db.tries, 1);
       });
     }
   }
@@ -151,6 +206,9 @@ void main() {
       'set travelers/t1',
       'update travelers/t1',
       'delete travelers/t1',
+      'set counters/employee_code',
+      'set employees/e1',
+      'update employees/e1',
     ]);
   });
 
@@ -164,6 +222,34 @@ void main() {
     await expectLater(
       _writes(db)['add customer']!(),
       throwsA(isA<FirebaseException>()),
+    );
+  });
+
+  test('a clash with another save is tried again', () async {
+    final db = _Firestore(
+      error: FirebaseException(plugin: 'cloud_firestore', code: 'aborted'),
+      failures: 2,
+    );
+    await _writes(db)['add employee']!();
+    expect(db.tries, 3);
+    expect(db.writes, ['set counters/employee_code', 'set employees/e1']);
+  });
+
+  test('the connection check fails at once offline', () async {
+    final db = _Firestore(error: offline['no connection']);
+    await expectLater(checkOnline(db), throwsA(isA<NetworkException>()));
+    expect(db.tries, 1);
+  });
+
+  test('the connection check passes on any answer from the server', () async {
+    await checkOnline(_Firestore());
+    await checkOnline(
+      _Firestore(
+        error: FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'permission-denied',
+        ),
+      ),
     );
   });
 }

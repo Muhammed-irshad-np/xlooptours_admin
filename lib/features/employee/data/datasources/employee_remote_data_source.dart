@@ -4,6 +4,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/utils/network_timeout.dart';
+import '../../../../core/utils/online_write.dart';
 import '../../domain/entities/employee_entity.dart';
 import '../models/document_renewal_model.dart';
 import '../models/employee_model.dart';
@@ -86,14 +87,14 @@ class EmployeeRemoteDataSourceImpl implements EmployeeRemoteDataSource {
   @override
   Future<String> insertEmployee(EmployeeModel employee) async {
     final employeeRef = firestore.collection('employees').doc(employee.id);
-    return firestore.runTransaction((txn) async {
+    return runOnline(firestore, (txn) async {
       final counter = await txn.get(_codeCounter);
       final next = _lastIssuedNumber(counter) + 1;
       final code = EmployeeCode.format(next);
       txn.set(_codeCounter, {'value': next}, SetOptions(merge: true));
       txn.set(employeeRef, employee.copyWith(employeeCode: code).toJson());
       return code;
-    }).withNetworkTimeout();
+    });
   }
 
   /// Version of the numbering order, kept on the counter doc as `scheme`.
@@ -181,22 +182,17 @@ class EmployeeRemoteDataSourceImpl implements EmployeeRemoteDataSource {
     List<String> voidRenewalIds = const [],
   }) async {
     final employeeRef = firestore.collection('employees').doc(employee.id);
-    if (renewals.isEmpty && voidRenewalIds.isEmpty) {
-      await employeeRef.update(employee.toJson()).withNetworkTimeout();
-      return;
-    }
-
-    // One batch, so the history can never disagree with the document.
     final renewalsRef = employeeRef.collection('document_renewals');
-    final batch = firestore.batch();
-    batch.update(employeeRef, employee.toJson());
-    for (final renewal in renewals) {
-      batch.set(renewalsRef.doc(renewal.id), renewal.toJson());
-    }
-    for (final id in voidRenewalIds) {
-      batch.update(renewalsRef.doc(id), {'voided': true});
-    }
-    await batch.commit().withNetworkTimeout();
+    // Together, so the history can never disagree with the document.
+    await writeOnline(firestore, (txn) {
+      txn.update(employeeRef, employee.toJson());
+      for (final renewal in renewals) {
+        txn.set(renewalsRef.doc(renewal.id), renewal.toJson());
+      }
+      for (final id in voidRenewalIds) {
+        txn.update(renewalsRef.doc(id), {'voided': true});
+      }
+    });
   }
 
   @override
@@ -218,35 +214,29 @@ class EmployeeRemoteDataSourceImpl implements EmployeeRemoteDataSource {
     return renewals;
   }
 
-  @override
-  Future<void> deleteEmployee(String id) async {
-    await _unlinkLoginAccounts(id);
-    await firestore
-        .collection('employees')
-        .doc(id)
-        .delete()
-        .withNetworkTimeout();
-  }
-
   /// A login account outlives its employee: drop the link and restore the
   /// display name the admin gave the account before it was linked.
-  Future<void> _unlinkLoginAccounts(String employeeId) async {
+  @override
+  Future<void> deleteEmployee(String id) async {
+    // Offline, the query below would find no accounts instead of failing.
+    await checkOnline(firestore);
     final linked = await firestore
         .collection('users')
-        .where('employeeId', isEqualTo: employeeId)
+        .where('employeeId', isEqualTo: id)
         .get()
         .withNetworkTimeout();
-    if (linked.docs.isEmpty) return;
-    final batch = firestore.batch();
-    for (final doc in linked.docs) {
-      final ownName = (doc.data()['ownDisplayName'] as String?)?.trim() ?? '';
-      batch.update(doc.reference, {
-        'employeeId': null,
-        'employeeName': null,
-        if (ownName.isNotEmpty) 'displayName': ownName,
-      });
-    }
-    await batch.commit().withNetworkTimeout();
+
+    await writeOnline(firestore, (txn) {
+      for (final doc in linked.docs) {
+        final ownName = (doc.data()['ownDisplayName'] as String?)?.trim() ?? '';
+        txn.update(doc.reference, {
+          'employeeId': null,
+          'employeeName': null,
+          if (ownName.isNotEmpty) 'displayName': ownName,
+        });
+      }
+      txn.delete(firestore.collection('employees').doc(id));
+    });
   }
 
   String _getMimeType(String ext) {
