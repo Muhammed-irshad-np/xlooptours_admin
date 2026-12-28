@@ -162,6 +162,18 @@ class NotificationProvider extends ChangeNotifier {
     _combineAndSort();
   }
 
+  String? _driverNameOf(VehicleEntity vehicle, List<EmployeeEntity>? employees) {
+    final driverId = vehicle.currentDriverId;
+    if (driverId == null || employees == null) return null;
+    for (final e in employees) {
+      if (e.id == driverId) {
+        final name = e.fullName.trim();
+        return name.isEmpty ? null : name;
+      }
+    }
+    return null;
+  }
+
   Future<void> _appendComputedAlerts({
     required List<VehicleEntity> vehicles,
     required List<MaintenanceTypeEntity> maintenanceTypes,
@@ -222,6 +234,11 @@ class NotificationProvider extends ChangeNotifier {
                 '(${alert.vehicle.plateNumber}): last serviced at '
                 '${alert.lastServiceMileage} km, due at ${alert.nextServiceMileage} km — '
                 '${alert.kmOverdue} km overdue (current: ${alert.currentMileage} km)';
+        final driverName = _driverNameOf(alert.vehicle, employees);
+        final trackedMessage = '$messageStr'
+            '${alert.alertId != null ? ' • Alert ID: ${alert.alertId}' : ''}'
+            // Without employees loaded the driver is unknown, not absent.
+            '${employees != null ? ' • Driver: ${driverName ?? 'No driver assigned'}' : ''}';
 
         return NotificationEntity(
           id: id,
@@ -233,7 +250,7 @@ class NotificationProvider extends ChangeNotifier {
               plateNumber: alert.vehicle.plateNumber,
             ),
           ),
-          message: messageStr,
+          message: trackedMessage,
           timestamp: DateTime.now(),
           isRead: _readVirtualIds.contains(id),
           type: NotificationType.expiry, // shows in Action Items section

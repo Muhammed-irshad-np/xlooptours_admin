@@ -652,6 +652,8 @@ class VehicleProvider extends ChangeNotifier {
     required String reason,
     String? performedBy,
     int? baseOdometer,
+    String? driverId,
+    String? driverName,
   }) async {
     _setLoading(true);
     try {
@@ -663,6 +665,8 @@ class VehicleProvider extends ChangeNotifier {
         reason: reason,
         performedBy: performedBy,
         baseOdometer: baseOdometer,
+        driverId: driverId,
+        driverName: driverName,
       );
       await fetchAllVehicles();
     } catch (e) {

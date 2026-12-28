@@ -14,6 +14,7 @@ import '../features/vehicle/presentation/providers/vehicle_provider.dart';
 import '../features/vehicle/presentation/providers/odometer_provider.dart';
 import '../features/vehicle/domain/entities/odometer_reading_entity.dart';
 import '../features/vehicle/domain/entities/odometer_policy.dart';
+import '../features/vehicle/presentation/widgets/maintenance_driver_lookup.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
 import '../features/notifications/presentation/providers/notification_provider.dart';
 import '../features/employee/presentation/providers/employee_provider.dart';
@@ -220,6 +221,9 @@ class _CompleteFollowUpDialogState extends State<CompleteFollowUpDialog> {
         uploadedUrls.add(url);
       }
 
+      if (!mounted) return;
+      final driver = await lookupDriverAt(context, widget.vehicle, _selectedDate);
+
       final completion = FollowUpCompletion(
         date: _selectedDate,
         mileage: int.parse(_odometerController.text),
@@ -228,6 +232,8 @@ class _CompleteFollowUpDialogState extends State<CompleteFollowUpDialog> {
         attachmentUrl: uploadedUrls.isNotEmpty ? uploadedUrls.first : null,
         attachmentUrls: uploadedUrls.isNotEmpty ? uploadedUrls : null,
         performedBy: username,
+        driverId: driver.id,
+        driverName: driver.name,
       );
 
       final existingCompletions = List<FollowUpCompletion>.from(widget.record.followUpCompletions ?? []);
@@ -298,7 +304,7 @@ class _CompleteFollowUpDialogState extends State<CompleteFollowUpDialog> {
         await ActivityLogger.log(
           context,
           title: 'Follow-up Completed',
-          message: 'Follow-up maintenance (${widget.record.serviceType}) completed for vehicle ${widget.vehicle.make} ${widget.vehicle.model} (${widget.vehicle.plateNumber}). Cost: SAR ${completion.cost.toStringAsFixed(2)}, Service Odometer: ${completion.mileage} km.',
+          message: 'Follow-up maintenance (${widget.record.serviceType}) completed for vehicle ${widget.vehicle.make} ${widget.vehicle.model} (${widget.vehicle.plateNumber}). Cost: SAR ${completion.cost.toStringAsFixed(2)}, Service Odometer: ${completion.mileage} km, Driver: ${completion.driverName ?? 'No driver assigned'}.',
           relatedId: widget.vehicle.id,
         );
       }

@@ -8,6 +8,9 @@ import '../features/notifications/presentation/providers/notification_provider.d
 import '../core/utils/update_dialog_helper.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:intl/intl.dart';
+import '../features/employee/presentation/providers/employee_provider.dart';
+import '../features/vehicle/presentation/providers/vehicle_provider.dart';
+import '../features/vehicle/presentation/widgets/maintenance_log_tracking.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -45,6 +48,21 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         border: InputBorder.none,
       ),
     );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Older maintenance entries name their driver and alert from vehicle
+    // and employee data; load it if this screen was opened first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final vehicles = context.read<VehicleProvider>();
+      if (vehicles.vehicles.isEmpty) vehicles.fetchAllVehicles();
+      vehicles.ensureMaintenanceTypesLoaded();
+      final employees = context.read<EmployeeProvider>();
+      if (employees.employees.isEmpty) employees.fetchAllEmployees();
+    });
   }
 
   @override
@@ -256,6 +274,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               style: GoogleFonts.inter(
                 fontSize: 14.sp,
                 color: Colors.grey[700],
+              ),
+            ),
+            MaintenanceLogTrackingLine(
+              entry: notification,
+              onlyWhenMissing: true,
+              style: GoogleFonts.inter(
+                fontSize: 13.sp,
+                fontWeight: FontWeight.w600,
+                color: Colors.indigo[700],
               ),
             ),
             SizedBox(height: 4.h),

@@ -181,8 +181,14 @@ class VehicleModel extends VehicleEntity {
         'attachmentUrl': c.attachmentUrl,
         'attachmentUrls': c.attachmentUrls,
         'performedBy': c.performedBy,
+        if (c.driverId != null) 'driverId': c.driverId,
+        if (c.driverName != null) 'driverName': c.driverName,
       }).toList(),
       'performedBy': record.performedBy,
+      if (record.driverId != null) 'driverId': record.driverId,
+      if (record.driverName != null) 'driverName': record.driverName,
+      if (record.alertId != null) 'alertId': record.alertId,
+      if (record.closesAlertId != null) 'closesAlertId': record.closesAlertId,
     };
   }
 
@@ -339,6 +345,8 @@ class VehicleModel extends VehicleEntity {
         attachmentUrl: cMap['attachmentUrl'] as String?,
         attachmentUrls: urls?.map((e) => e as String).toList(),
         performedBy: cMap['performedBy'] as String?,
+        driverId: cMap['driverId'] as String?,
+        driverName: cMap['driverName'] as String?,
       );
     }).toList();
 
@@ -373,6 +381,10 @@ class VehicleModel extends VehicleEntity {
       followUpTimesCount: json['followUpTimesCount'] as int?,
       followUpCompletions: completions,
       performedBy: json['performedBy'] as String?,
+      driverId: json['driverId'] as String?,
+      driverName: json['driverName'] as String?,
+      alertId: json['alertId'] as String?,
+      closesAlertId: json['closesAlertId'] as String?,
     );
   }
 

@@ -10,6 +10,7 @@ import 'package:xloop_invoice/features/vehicle/domain/usecases/get_vehicle_maint
 import 'package:xloop_invoice/features/vehicle/presentation/providers/vehicle_provider.dart';
 import 'package:xloop_invoice/features/auth/presentation/providers/auth_provider.dart';
 import 'package:xloop_invoice/core/utils/activity_logger.dart';
+import 'package:xloop_invoice/features/vehicle/presentation/widgets/maintenance_driver_lookup.dart';
 
 class MaintenanceExtensionDialog extends StatefulWidget {
   final VehicleEntity vehicle;
@@ -108,6 +109,8 @@ class _MaintenanceExtensionDialogState extends State<MaintenanceExtensionDialog>
       final isDate = widget.alert.isDateTrigger;
       final extensionKm = isDate ? 0 : (int.tryParse(_extensionController.text) ?? 0);
       final reason = _reasonController.text.trim();
+      // Who has the car as the alert is pushed back.
+      final driver = await lookupDriverAt(context, widget.vehicle, DateTime.now());
 
       await provider.extendVehicleMaintenance(
         vehicle: widget.vehicle,
@@ -117,6 +120,8 @@ class _MaintenanceExtensionDialogState extends State<MaintenanceExtensionDialog>
         reason: reason,
         performedBy: username,
         baseOdometer: widget.alert.nextServiceMileage,
+        driverId: driver.id,
+        driverName: driver.name,
       );
 
       final extMessage = isDate
@@ -127,7 +132,7 @@ class _MaintenanceExtensionDialogState extends State<MaintenanceExtensionDialog>
         await ActivityLogger.log(
           context,
           title: 'Alert Extended',
-          message: 'Maintenance alert for ${widget.alert.category} on vehicle ${widget.vehicle.make} ${widget.vehicle.model} (${widget.vehicle.plateNumber}) $extMessage.',
+          message: 'Maintenance alert${widget.alert.alertId != null ? ' ${widget.alert.alertId}' : ''} for ${widget.alert.category} on vehicle ${widget.vehicle.make} ${widget.vehicle.model} (${widget.vehicle.plateNumber}) $extMessage. Driver: ${driver.name ?? 'No driver assigned'}.',
           relatedId: widget.vehicle.id,
         );
       }
@@ -154,9 +159,12 @@ class _MaintenanceExtensionDialogState extends State<MaintenanceExtensionDialog>
     final currentOdo = widget.vehicle.currentOdometer ?? 0;
     final isDate = widget.alert.isDateTrigger;
 
-    final summaryText = isDate
+    final idLine = widget.alert.alertId != null
+        ? 'Alert ID: ${widget.alert.alertId}\n'
+        : '';
+    final summaryText = idLine + (isDate
         ? 'Part: ${widget.alert.category}\nTrigger: Date\nCurrent Due Date: ${widget.alert.nextServiceDate != null ? DateFormat('MMM dd, yyyy').format(widget.alert.nextServiceDate!) : 'Not set'}'
-        : 'Part: ${widget.alert.category}\nCurrent Odometer: $currentOdo km\nOriginal Due: ${widget.alert.nextServiceMileage} km';
+        : 'Part: ${widget.alert.category}\nCurrent Odometer: $currentOdo km\nOriginal Due: ${widget.alert.nextServiceMileage} km');
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
