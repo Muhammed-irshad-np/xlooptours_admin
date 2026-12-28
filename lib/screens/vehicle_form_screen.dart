@@ -258,7 +258,9 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
     _fuelType.value = v.fuelType;
     _transmission.value = v.transmission;
     _purchaseDate.value = v.purchaseDate;
-    _purchasePriceController.text = v.purchasePrice?.toString() ?? '';
+    // Whole amounts without the ".0" Dart adds.
+    _purchasePriceController.text =
+        v.purchasePrice?.toString().replaceFirst(RegExp(r'\.0$'), '') ?? '';
     _purchaseOdometerController.text = v.purchaseOdometer?.toString() ?? '';
     _currentOdometerController.text = v.currentOdometer?.toString() ?? '';
     _gvwrController.text = v.gvwr?.toString() ?? '';
@@ -1201,6 +1203,7 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
                                   'Purchase Price',
                                   _purchasePriceController,
                                   isNumber: true,
+                                  allowDecimals: true,
                                   required: false,
                                 ),
                               ),
@@ -1764,10 +1767,19 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
     );
   }
 
+  /// An amount such as 25000.50. Any other key leaves the text as it was.
+  static final _twoDecimals = TextInputFormatter.withFunction(
+    (oldValue, newValue) =>
+        RegExp(r'^[0-9]*\.?[0-9]{0,2}$').hasMatch(newValue.text)
+        ? newValue
+        : oldValue,
+  );
+
   Widget _buildTextField(
     String label,
     TextEditingController controller, {
     bool isNumber = false,
+    bool allowDecimals = false,
     bool required = true,
     FocusNode? focusNode,
     String? helperText,
@@ -1776,10 +1788,14 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
     return TextFormField(
       controller: controller,
       focusNode: focusNode,
-      keyboardType: isNumber ? TextInputType.number : TextInputType.text,
-      inputFormatters: isNumber
-          ? [FilteringTextInputFormatter.digitsOnly]
-          : null,
+      keyboardType: isNumber
+          ? TextInputType.numberWithOptions(decimal: allowDecimals)
+          : TextInputType.text,
+      inputFormatters: !isNumber
+          ? null
+          : allowDecimals
+          ? [_twoDecimals]
+          : [FilteringTextInputFormatter.digitsOnly],
       decoration: InputDecoration(
         labelText: label,
         helperText: helperText,
