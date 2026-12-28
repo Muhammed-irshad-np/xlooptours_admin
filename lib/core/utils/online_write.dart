@@ -26,19 +26,32 @@ Future<T> runOnline<T>(
   TransactionHandler<T> handler,
 ) async {
   for (var attempt = 1; ; attempt++) {
+    // On the web, an error thrown in [handler], such as a read that fails
+    // offline, comes back as a generic "Dart exception thrown". So it is
+    // carried out of the transaction here.
+    Object? handlerError;
     try {
       return await firestore.runTransaction<T>(
-        handler,
+        (txn) async {
+          try {
+            return await handler(txn);
+          } catch (e) {
+            handlerError = e;
+            rethrow;
+          }
+        },
         timeout: _kTransactionTimeout,
         maxAttempts: 1,
       );
-    } on TimeoutException {
-      throw NetworkException();
-    } on FirebaseException catch (e) {
-      if (_isOffline(e)) throw NetworkException();
+    } catch (e, stack) {
+      final error = handlerError ?? e;
+      if (error is TimeoutException || _isOffline(error)) {
+        throw NetworkException();
+      }
       // Only a clash with another save is worth trying again.
-      final clash = e.code == 'aborted' || e.code == 'failed-precondition';
-      if (!clash || attempt >= _kContentionAttempts) rethrow;
+      if (!_isClash(error) || attempt >= _kContentionAttempts) {
+        Error.throwWithStackTrace(error, stack);
+      }
       await Future<void>.delayed(Duration(milliseconds: 200 * attempt));
     }
   }
@@ -65,8 +78,13 @@ Future<void> checkOnline(FirebaseFirestore firestore) async {
   }
 }
 
-bool _isOffline(FirebaseException e) =>
-    e.code == 'unavailable' ||
-    e.code == 'deadline-exceeded' ||
-    // The sign-in had to be renewed first, and that could not connect.
-    e.code.endsWith('network-request-failed');
+bool _isOffline(Object e) =>
+    e is FirebaseException &&
+    (e.code == 'unavailable' ||
+        e.code == 'deadline-exceeded' ||
+        // The sign-in had to be renewed first, and that could not connect.
+        e.code.endsWith('network-request-failed'));
+
+bool _isClash(Object e) =>
+    e is FirebaseException &&
+    (e.code == 'aborted' || e.code == 'failed-precondition');
