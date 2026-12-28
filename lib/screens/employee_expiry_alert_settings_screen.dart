@@ -81,8 +81,13 @@ class _EmployeeExpiryAlertSettingsScreenState extends State<EmployeeExpiryAlertS
     super.dispose();
   }
 
+  /// True from the click until the page closes or the save fails. The provider
+  /// is done earlier, before the Activity Logs entry is written.
+  bool _isSaving = false;
+
   void _saveSettings() async {
-    if (_formKey.currentState!.validate()) {
+    if (!_isSaving && _formKey.currentState!.validate()) {
+      setState(() => _isSaving = true);
       final provider = context.read<EmployeeProvider>();
       final newSettings = EmployeeSettingsEntity(
         iqamaAlertDays: int.parse(_iqamaController.text),
@@ -114,6 +119,8 @@ class _EmployeeExpiryAlertSettingsScreenState extends State<EmployeeExpiryAlertS
         if (mounted) {
           AppSnackBar.showError(context, 'Failed to update settings: $e');
         }
+      } finally {
+        if (mounted) setState(() => _isSaving = false);
       }
     }
   }
@@ -225,13 +232,15 @@ class _EmployeeExpiryAlertSettingsScreenState extends State<EmployeeExpiryAlertS
                     width: double.infinity,
                     height: 50.h,
                     child: ElevatedButton(
-                      onPressed: provider.isLoading ? null : _saveSettings,
+                      onPressed: _isSaving || provider.isLoading
+                          ? null
+                          : _saveSettings,
                       style: ElevatedButton.styleFrom(
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12.r),
                         ),
                       ),
-                      child: provider.isLoading
+                      child: _isSaving || provider.isLoading
                           ? const SizedBox(
                               height: 20,
                               width: 20,
