@@ -26,7 +26,7 @@ class _ChangeLoginEmailDialogState extends State<ChangeLoginEmailDialog> {
   @override
   void initState() {
     super.initState();
-    _emailController = TextEditingController(text: widget.user.email);
+    _emailController = TextEditingController();
     _confirmController = TextEditingController();
   }
 
@@ -110,7 +110,7 @@ class _ChangeLoginEmailDialogState extends State<ChangeLoginEmailDialog> {
               ),
               SizedBox(height: 8.h),
               Text(
-                'Current: ${widget.user.email}\nThis updates Firebase login and User Management. They must use the new email next time.',
+                'This updates Firebase login and User Management. They must use the new email next time.',
                 style: GoogleFonts.notoSans(
                   fontSize: 12.sp,
                   color: const Color(0xFF94A3B8),
@@ -119,10 +119,28 @@ class _ChangeLoginEmailDialogState extends State<ChangeLoginEmailDialog> {
               const Divider(height: 28),
 
               TextFormField(
+                initialValue: widget.user.email,
+                readOnly: true,
+                decoration: InputDecoration(
+                  labelText: 'Current login email',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  filled: true,
+                  fillColor: const Color(0xFFF1F5F9),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8.r),
+                  ),
+                ),
+              ),
+              SizedBox(height: 16.h),
+
+              TextFormField(
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
                 decoration: InputDecoration(
                   labelText: 'New login email (username)',
+                  hintText: 'Enter your new email address',
+                  // Shows the hint before the field is clicked.
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
                   prefixIcon: const Icon(Icons.email_outlined),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8.r),
@@ -133,6 +151,10 @@ class _ChangeLoginEmailDialogState extends State<ChangeLoginEmailDialog> {
                     return 'Email is required';
                   }
                   if (!val.contains('@')) return 'Enter a valid email';
+                  if (val.trim().toLowerCase() ==
+                      widget.user.email.trim().toLowerCase()) {
+                    return 'This is already the login email';
+                  }
                   return null;
                 },
               ),
