@@ -156,7 +156,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
   /// Asks before saving a customer whose name and phone number both match
   /// another customer. Editing without changing either never asks.
   Future<bool> _confirmNotDuplicate() async {
-    final name = _nameController.text;
+    final name = _fullName;
     final phone = compactCode('$_countryCode ${_phoneController.text}');
     bool matches(CustomerEntity c) =>
         sameText(c.name, name) && compactCode(c.phone) == phone;
