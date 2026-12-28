@@ -865,7 +865,9 @@ class _AllVehiclesMaintenanceHistoryScreenState
                     style: TextStyle(
                       fontSize: 14.sp,
                       fontWeight: FontWeight.bold,
-                      color: Colors.black87,
+                      color: record.isExtension
+                          ? Colors.purple.shade700
+                          : Colors.black87,
                     ),
                   ),
                 ),

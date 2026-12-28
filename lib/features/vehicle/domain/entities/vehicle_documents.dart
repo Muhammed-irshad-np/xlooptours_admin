@@ -184,6 +184,11 @@ class MaintenanceRecord extends Equatable {
     this.performedBy,
   });
 
+  /// An extension of an earlier service. Records from before [isExtended] was
+  /// stored only say so in their type.
+  bool get isExtension =>
+      isExtended == true || (serviceType?.startsWith('Extension:') ?? false);
+
   MaintenanceRecord copyWith({
     DateTime? date,
     int? mileage,
