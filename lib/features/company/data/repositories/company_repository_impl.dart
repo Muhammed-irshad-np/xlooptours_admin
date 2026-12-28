@@ -100,6 +100,15 @@ class CompanyRepositoryImpl implements CompanyRepository {
   @override
   Future<Either<Failure, void>> deleteCompany(String id) async {
     try {
+      final links = await remoteDataSource.getCompanyLinks(id);
+      if (links.isNotEmpty) {
+        return Left(
+          ServerFailure(
+            'This company has linked ${links.join(' and ')}. '
+            'Set it to Inactive instead.',
+          ),
+        );
+      }
       await remoteDataSource.deleteCompany(id);
       return const Right(null);
     } on ServerException catch (e) {
