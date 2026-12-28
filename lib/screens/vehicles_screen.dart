@@ -85,8 +85,8 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
   static String _normalizePlate(String s) =>
       s.toLowerCase().replaceAll(RegExp(r'[\s\-]'), '');
 
-  /// Matches the search text against the vehicle name (make + model),
-  /// number plate, or the name of any driver holding a current Tafweed.
+  /// Matches the search text against the vehicle name (make, model and
+  /// year), number plate, or the name of any driver holding a current Tafweed.
   bool _matchesSearch(
     VehicleEntity vehicle,
     Map<String, EmployeeEntity> driversMap,
@@ -94,8 +94,10 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     final query = _searchQuery.trim().toLowerCase();
     if (query.isEmpty) return true;
 
-    final name = '${vehicle.make} ${vehicle.model}'.toLowerCase();
-    if (name.contains(query)) return true;
+    // Word by word, so "camry 2024" and "2024 camry" find the same vehicle.
+    final name = '${vehicle.make} ${vehicle.model} ${vehicle.year}'
+        .toLowerCase();
+    if (query.split(RegExp(r'\s+')).every(name.contains)) return true;
 
     final plateQuery = _normalizePlate(query);
     if (plateQuery.isNotEmpty &&
@@ -118,7 +120,7 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
       child: TextField(
         controller: _searchController,
         decoration: InputDecoration(
-          hintText: 'Search by vehicle name, plate or Tafweed driver...',
+          hintText: 'Search by vehicle name, year, plate or Tafweed driver...',
           prefixIcon: const Icon(Icons.search),
           suffixIcon: _searchQuery.isEmpty
               ? null
