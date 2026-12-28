@@ -239,18 +239,18 @@ class _InvoiceFormScreenState extends State<InvoiceFormScreen> {
 
   void _previewInvoice() async {
     if (!_formKey.currentState!.validate()) {
-      AppSnackBar.showInfo(context, 'Please fill all required fields');
+      AppSnackBar.showError(context, 'Please fill all required fields');
       return;
     }
 
     if (_selectedCompany.value == null) {
-      AppSnackBar.showInfo(context, 'Please select a company');
+      AppSnackBar.showError(context, 'Please select a company');
       return;
     }
 
     final validItems = _getActiveLineItems();
     if (validItems.isEmpty) {
-      AppSnackBar.showInfo(context, 'Please add at least one line item');
+      AppSnackBar.showError(context, 'Please add at least one line item');
       return;
     }
 
@@ -277,18 +277,18 @@ class _InvoiceFormScreenState extends State<InvoiceFormScreen> {
 
   void _generatePDF() async {
     if (!_formKey.currentState!.validate()) {
-      AppSnackBar.showInfo(context, 'Please fill all required fields');
+      AppSnackBar.showError(context, 'Please fill all required fields');
       return;
     }
 
     if (_selectedCompany.value == null) {
-      AppSnackBar.showInfo(context, 'Please select a company');
+      AppSnackBar.showError(context, 'Please select a company');
       return;
     }
 
     final validItems = _getActiveLineItems();
     if (validItems.isEmpty) {
-      AppSnackBar.showInfo(context, 'Please add at least one line item');
+      AppSnackBar.showError(context, 'Please add at least one line item');
       return;
     }
 
