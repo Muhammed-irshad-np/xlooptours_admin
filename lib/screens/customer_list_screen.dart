@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../features/notifications/domain/entities/notification_entity.dart';
 import '../features/notifications/presentation/providers/notification_provider.dart';
 import '../features/customer/domain/entities/customer_entity.dart';
+import '../features/customer/domain/services/customer_search.dart';
 import '../features/customer/presentation/providers/customer_provider.dart';
 import '../features/employee/presentation/providers/employee_provider.dart';
 import '../features/employee/domain/entities/employee_entity.dart';
@@ -155,26 +156,7 @@ class _CustomerListScreenState extends State<CustomerListScreen> {
             if (!matchesStatus) return false;
           }
 
-          if (_searchQuery.isNotEmpty) {
-            final query = _searchQuery.toLowerCase();
-            final nameMatches = c.name.toLowerCase().contains(query);
-            final phoneMatches = c.phone.toLowerCase().contains(query);
-            final emailMatches =
-                c.email?.toLowerCase().contains(query) ?? false;
-            final companyMatches =
-                c.companyName?.toLowerCase().contains(query) ?? false;
-            final caseCodeMatches = c.assignedCaseCodes.any(
-              (code) => code.toLowerCase().contains(query),
-            );
-
-            return nameMatches ||
-                phoneMatches ||
-                emailMatches ||
-                companyMatches ||
-                caseCodeMatches;
-          }
-
-          return true;
+          return customerMatchesSearch(c, _searchQuery);
         }).toList();
 
         // Keep active customers ahead of inactive ones in search results.
