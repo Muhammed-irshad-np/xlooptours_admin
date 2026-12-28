@@ -601,7 +601,7 @@ class _LoginEmailFixSectionState extends State<_LoginEmailFixSection> {
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.currentEmail);
+    _controller = TextEditingController();
   }
 
   @override
@@ -614,6 +614,10 @@ class _LoginEmailFixSectionState extends State<_LoginEmailFixSection> {
     final email = _controller.text.trim().toLowerCase();
     if (!InputValidators.isValidEmail(email)) {
       AppSnackBar.showWarning(context, 'Enter a valid login email');
+      return;
+    }
+    if (email == widget.currentEmail.trim().toLowerCase()) {
+      AppSnackBar.showWarning(context, 'This is already the login email');
       return;
     }
     setState(() => _saving = true);
@@ -684,7 +688,8 @@ class _LoginEmailFixSectionState extends State<_LoginEmailFixSection> {
               keyboardType: TextInputType.emailAddress,
               decoration: InputDecoration(
                 labelText: 'New login email',
-                hintText: 'They will use this email to sign in',
+                hintText: 'Enter your new email address',
+                floatingLabelBehavior: FloatingLabelBehavior.always,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8.r),
                 ),
