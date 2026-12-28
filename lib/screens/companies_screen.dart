@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:provider/provider.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
+import '../core/utils/activity_logger.dart';
 import '../features/company/domain/entities/company_entity.dart';
 import '../features/company/presentation/providers/company_provider.dart';
 import '../widgets/responsive_layout.dart';
@@ -65,7 +66,15 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
       final success = await context.read<CompanyProvider>().deleteCompany(
         company.id,
       );
-      if (!success && mounted) {
+      if (!mounted) return;
+      if (success) {
+        await ActivityLogger.log(
+          context,
+          title: 'Company Deleted',
+          message: 'Company ${company.companyName} has been deleted.',
+          relatedId: company.id,
+        );
+      } else {
         final error = context.read<CompanyProvider>().errorMessage;
         AppSnackBar.showError(context, 'Failed to delete company: $error');
       }
@@ -97,9 +106,20 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
     );
 
     if (mounted) {
-      await context.read<CompanyProvider>().updateCompany(updatedCompany);
-      final error = context.read<CompanyProvider>().errorMessage;
-      if (error != null && mounted) {
+      final success = await context.read<CompanyProvider>().updateCompany(
+        updatedCompany,
+      );
+      if (!mounted) return;
+      if (success) {
+        await ActivityLogger.log(
+          context,
+          title: 'Company Status Updated',
+          message:
+              'Company ${company.companyName} is now ${updatedCompany.status}.',
+          relatedId: company.id,
+        );
+      } else {
+        final error = context.read<CompanyProvider>().errorMessage;
         AppSnackBar.showError(context, 'Failed to update status: $error');
       }
     }
