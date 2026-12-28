@@ -15,6 +15,7 @@ import '../../features/vehicle/domain/entities/odometer_policy.dart';
 import '../../features/notifications/presentation/providers/notification_provider.dart';
 import '../../widgets/custom_date_picker.dart';
 import '../../widgets/complete_follow_up_dialog.dart';
+import '../../widgets/confirm_document_details.dart';
 import '../../widgets/confirm_maintenance_details.dart';
 import '../../features/vehicle/domain/entities/vehicle_documents.dart';
 import '../../features/employee/domain/entities/employee_contact.dart';
@@ -369,6 +370,8 @@ class UpdateDialogHelper {
         selectedDate = contact.rechargeExpiryDate;
       }
     }
+
+    final currentExpiry = selectedDate;
 
     // ── Inline "log this cost to Finance" state ─────────────────────────
     final financeProvider = context.read<FinanceProvider>();
@@ -880,19 +883,83 @@ class UpdateDialogHelper {
                   onPressed: isSaving
                       ? null
                       : () async {
-                          setState(() => isSaving = true);
-
                           // Validate the inline expense first, so a bad
                           // amount never reaches the document write.
                           final problem = inlineExpense.validate(
                             financeProvider.policy,
                           );
                           if (problem != null) {
-                            setState(() => isSaving = false);
                             AppSnackBar.showError(ctx, problem);
                             return;
                           }
 
+                          final isVisa = visaDocTypes.contains(documentType);
+                          final confirmed = await showConfirmSaveDialog(
+                            context: ctx,
+                            title: 'Confirm Update $documentType',
+                            entityName: employee.fullName,
+                            sections: [
+                              documentConfirmSection(
+                                title: documentType,
+                                details: [
+                                  if (docTypesWithNumber.contains(documentType))
+                                    ConfirmDetailEntry(
+                                      label: 'Number',
+                                      value: numberController.text.trim(),
+                                    ),
+                                  if (documentType == 'Passport')
+                                    ConfirmDetailEntry(
+                                      label: 'Name on Passport',
+                                      value: nameController.text.trim(),
+                                    ),
+                                  if (documentType == 'Driving License') ...[
+                                    ConfirmDetailEntry(
+                                      label: 'Country',
+                                      value: countryController.text.trim(),
+                                    ),
+                                    ConfirmDetailEntry(
+                                      label: 'License Type',
+                                      value: selectedLicenseType.name,
+                                    ),
+                                  ],
+                                  if (isVisa)
+                                    ConfirmDetailEntry(
+                                      label: 'Visa Type',
+                                      value: selectedVisaType.name,
+                                    ),
+                                  if (usesRechargeCost) ...[
+                                    ConfirmDetailEntry(
+                                      label: 'Current holder',
+                                      value: beneficiaryEmployee().fullName,
+                                    ),
+                                    ConfirmDetailEntry(
+                                      label: 'Cost',
+                                      value: costController.text.trim().isEmpty
+                                          ? null
+                                          : 'SAR ${costController.text.trim()}',
+                                    ),
+                                  ],
+                                ],
+                                currentExpiry: currentExpiry,
+                                newExpiry: selectedDate,
+                                // Saving without a date removes the document.
+                                noExpiryText:
+                                    docTypeKeys.containsKey(documentType) &&
+                                        documentType != 'Authorization'
+                                    ? 'None: the document will be removed'
+                                    : 'Not set',
+                                file: pickedFile == null
+                                    ? null
+                                    : _fileName(pickedFile!),
+                                financeAmount: inlineExpense.enabled
+                                    ? inlineExpense.amount
+                                    : null,
+                              ),
+                            ],
+                          );
+                          if (confirmed != true || !ctx.mounted) return;
+
+                          setState(() => isSaving = true);
                           try {
                             // ── Upload new file if picked ────────────────
                             String? newAttachmentUrl;
@@ -1900,6 +1967,35 @@ class UpdateDialogHelper {
                             return;
                           }
 
+                          final isLicense =
+                              documentType == 'Commercial License';
+                          final confirmed = await showConfirmSaveDialog(
+                            context: ctx,
+                            title: 'Confirm Update $documentType',
+                            entityName: 'Company',
+                            sections: [
+                              documentConfirmSection(
+                                title: documentType,
+                                details: [
+                                  if (isLicense)
+                                    ConfirmDetailEntry(
+                                      label: 'Registration No.',
+                                      value: regNoController.text.trim(),
+                                    ),
+                                ],
+                                currentExpiry: isLicense
+                                    ? vaultData.license.expiryDate
+                                    : null,
+                                newExpiry: selectedDate,
+                                file: pickedFile?.name,
+                                financeAmount: inlineExpense.enabled
+                                    ? inlineExpense.amount
+                                    : null,
+                              ),
+                            ],
+                          );
+                          if (confirmed != true || !ctx.mounted) return;
+
                           setState(() => isSaving = true);
                           try {
                             VaultDocument? newDoc;
@@ -2433,6 +2529,13 @@ class UpdateDialogHelper {
                               AppSnackBar.showError(ctx, dateError);
                               return;
                             }
+                            if (selectedDriverId == null) {
+                              AppSnackBar.showWarning(
+                                ctx,
+                                'Please select an authorized driver',
+                              );
+                              return;
+                            }
                           }
                           final currentExpiry = switch (documentType) {
                             'Isthimara' => vehicle.registration?.expiryDate,
@@ -2457,6 +2560,41 @@ class UpdateDialogHelper {
                             return;
                           }
                           if (!ctx.mounted) return;
+
+                          final isTafweed = documentType == 'Tafweed';
+                          final confirmed = await showConfirmSaveDialog(
+                            context: ctx,
+                            title: 'Confirm Update $documentType',
+                            entityName:
+                                '${vehicle.make} ${vehicle.model} (${vehicle.plateNumber})',
+                            sections: [
+                              documentConfirmSection(
+                                title: documentType,
+                                details: [
+                                  if (isTafweed)
+                                    ConfirmDetailEntry(
+                                      label: 'Authorized driver',
+                                      value: employeeProvider.employees
+                                          .where(
+                                            (e) => e.id == selectedDriverId,
+                                          )
+                                          .firstOrNull
+                                          ?.fullName,
+                                    ),
+                                ],
+                                issueDate: isTafweed
+                                    ? issuedDate ?? DateTime.now()
+                                    : null,
+                                currentExpiry: currentExpiry,
+                                newExpiry: newExpiry,
+                                file: pickedFile?.name,
+                                financeAmount: inlineExpense.enabled
+                                    ? inlineExpense.amount
+                                    : null,
+                              ),
+                            ],
+                          );
+                          if (confirmed != true || !ctx.mounted) return;
 
                           setState(() => isSaving = true);
                           try {

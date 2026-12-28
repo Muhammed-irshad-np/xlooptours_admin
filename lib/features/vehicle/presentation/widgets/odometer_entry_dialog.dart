@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../core/widgets/confirm_save_dialog.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../finance/presentation/providers/finance_provider.dart';
 import '../../domain/entities/odometer_reading_entity.dart';
@@ -289,12 +291,44 @@ class _OdometerEntryDialogState extends State<OdometerEntryDialog> {
     final validation = _validation;
     if (value == null || validation == null) return;
 
+    final provider = context.read<OdometerProvider>();
+    final last = provider.lastAcceptedFor(widget.vehicle);
+    final confirmed = await showConfirmSaveDialog(
+      context: context,
+      title: 'Confirm Odometer Reading',
+      entityName:
+          '${widget.vehicle.make} ${widget.vehicle.model} (${widget.vehicle.plateNumber})',
+      sections: [
+        ConfirmDetailSection(
+          title: 'Odometer',
+          icon: Icons.speed_rounded,
+          entries: [
+            if (last != null)
+              ConfirmDetailEntry(
+                label: 'Last reading',
+                value: '${formatKm(last.value)} km',
+              ),
+            ConfirmDetailEntry(
+              label: 'New reading',
+              value: '${formatKm(value)} km',
+            ),
+            ConfirmDetailEntry(
+              label: 'Date',
+              value: DateFormat('dd MMM yyyy').format(_readingAt),
+            ),
+            if (_photo != null)
+              const ConfirmDetailEntry(label: 'Photo', value: 'Attached'),
+          ],
+        ),
+      ],
+    );
+    if (confirmed != true || !mounted) return;
+
     setState(() {
       _saving = true;
       _saveError = null;
     });
 
-    final provider = context.read<OdometerProvider>();
     final auth = context.read<AuthProvider>();
     final user = auth.user;
 
