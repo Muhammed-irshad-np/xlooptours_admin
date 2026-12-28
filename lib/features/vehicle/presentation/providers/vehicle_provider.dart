@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../domain/entities/vehicle_entity.dart';
+import '../../domain/entities/vehicle_in_use.dart';
 import '../../domain/entities/vehicle_make_entity.dart';
 import '../../domain/entities/maintenance_type_entity.dart';
 import '../../domain/entities/vehicle_documents.dart';
@@ -458,17 +459,13 @@ class VehicleProvider extends ChangeNotifier {
     );
     if (make == null) return false;
 
-    return _vehicles.any(
-      (v) => v.make.toLowerCase() == make.name.toLowerCase(),
-    );
+    return _vehicles.any((v) => isSameVehicleMake(v.make, make.name));
   }
 
   Future<void> deleteVehicleMake(String id) async {
     // Guard: prevent deletion if the make is in use by any vehicle.
     if (isVehicleMakeInUse(id)) {
-      throw Exception(
-        'This vehicle make cannot be deleted because it is already in use.',
-      );
+      throw const VehicleMakeInUseException();
     }
 
     _setLoading(true);

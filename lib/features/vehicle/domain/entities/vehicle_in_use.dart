@@ -19,6 +19,19 @@ extension VehicleInUse on VehicleEntity {
   }
 }
 
+/// Whether two make names mean the same make.
+bool isSameVehicleMake(String a, String b) =>
+    a.trim().toLowerCase() == b.trim().toLowerCase();
+
+/// Thrown instead of deleting a vehicle make that is in use.
+class VehicleMakeInUseException implements Exception {
+  const VehicleMakeInUseException();
+
+  @override
+  String toString() =>
+      'This vehicle make cannot be deleted because it is already in use.';
+}
+
 /// Thrown instead of deleting a vehicle that is in use.
 class VehicleInUseException implements Exception {
   final List<String> reasons;
