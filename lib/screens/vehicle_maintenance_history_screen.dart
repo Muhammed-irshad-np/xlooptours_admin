@@ -517,10 +517,12 @@ class _VehicleMaintenanceHistoryScreenState
                 Expanded(
                   child: Text(
                     record.serviceType?.toUpperCase() ?? 'MAINTENANCE RECORD',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: Colors.blue,
+                      color: record.isExtension
+                          ? Colors.purple.shade700
+                          : Colors.blue,
                     ),
                   ),
                 ),
