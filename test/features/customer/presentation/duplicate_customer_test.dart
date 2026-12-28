@@ -108,4 +108,28 @@ void main() {
     expect(warning, findsNothing);
     expect(confirmSave, findsOneWidget);
   });
+
+  testWidgets('a short number and a name of digits are refused', (t) async {
+    await _open(t, _customer('t2', 'Sara Ali', '+966 511111111'));
+    await t.enterText(find.widgetWithText(TextFormField, 'Sara'), '12345');
+    await changePhoneTo(t, '12');
+    expect(
+      find.text('First name must contain at least one letter'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('too short'), findsOneWidget);
+    expect(confirmSave, findsNothing);
+  });
+
+  testWidgets('the leading 0 is dropped before saving', (t) async {
+    await _open(t, _customer('t2', 'Sara Ali', '+966 511111111'));
+    await changePhoneTo(t, '0522222222');
+    expect(find.text('+966 522222222'), findsOneWidget);
+  });
+
+  testWidgets('an older number of the wrong length can stay', (t) async {
+    await _open(t, _customer('t2', 'Sara Ali', '+966 12'));
+    await _press(t);
+    expect(confirmSave, findsOneWidget);
+  });
 }
