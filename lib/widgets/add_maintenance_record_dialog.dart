@@ -21,6 +21,8 @@ import '../features/vehicle/presentation/widgets/maintenance_driver_lookup.dart'
 import '../features/auth/presentation/providers/auth_provider.dart';
 import '../core/utils/activity_logger.dart';
 import '../core/utils/change_diff_helper.dart';
+import '../core/widgets/confirm_save_dialog.dart';
+import 'confirm_maintenance_details.dart';
 import 'searchable_dropdown.dart';
 import '../core/utils/capitalize_first_letter_formatter.dart';
 
@@ -372,6 +374,45 @@ class _AddMaintenanceRecordDialogState
     return type.name;
   }
 
+  /// Shows what was entered, to confirm or go back and correct it.
+  Future<bool> _confirmDetails() async {
+    final types = context.read<VehicleProvider>().maintenanceTypes;
+    final vehicle = widget.vehicle;
+    final confirmed = await showConfirmSaveDialog(
+      context: context,
+      title: 'Confirm Maintenance',
+      entityName: '${vehicle.make} ${vehicle.model} (${vehicle.plateNumber})',
+      sections: [
+        for (final entry in _entries)
+          () {
+            final type = types
+                .where((t) => t.id == entry.maintenanceTypeId)
+                .firstOrNull;
+            // Types tracked by date have a due date and no odometer.
+            final byDate = type?.isDateTrigger ?? false;
+            return maintenanceConfirmSection(
+              title: type?.name ??
+                  (entry.maintenanceTypeId == _kCarWashId
+                      ? 'Car Wash'
+                      : entry.customTypeController.text.trim()),
+              date: entry.date,
+              odometer: byDate ? null : entry.serviceKmController.text,
+              cost: entry.costController.text,
+              workshop: entry.selectedShopName,
+              notes: entry.notesController.text,
+              files: entry.pickedFiles.length,
+              nextDueDate: byDate ? entry.targetDueDate : null,
+              followUp: entry.isFollowUpRequired,
+              followUpReason: entry.followUpReasonController.text,
+              followUpDate: entry.followUpDate,
+              followUpOdometer: entry.followUpKmController.text,
+            );
+          }(),
+      ],
+    );
+    return confirmed ?? false;
+  }
+
   Future<void> _saveRecords() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -396,6 +437,8 @@ class _AddMaintenanceRecordDialogState
         return;
       }
     }
+
+    if (!await _confirmDetails() || !mounted) return;
 
     setState(() {
       _isSaving = true;
