@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:xloop_invoice/core/utils/app_snack_bar.dart';
 import 'package:provider/provider.dart';
 import '../features/company/domain/entities/company_entity.dart';
@@ -548,11 +549,21 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
                             border: OutlineInputBorder(),
                             prefixIcon: Icon(Icons.confirmation_number),
                           ),
-                          validator: (value) =>
-                              value == null || value.trim().isEmpty
-                              ? 'Enter the VAT number, or choose '
-                                    '"Not VAT registered in KSA"'
-                              : null,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(15),
+                          ],
+                          validator: (value) {
+                            final number = value?.trim() ?? '';
+                            if (number.isEmpty) {
+                              return 'Enter the VAT number, or choose '
+                                  '"Not VAT registered in KSA"';
+                            }
+                            return RegExp(r'^[0-9]{15}$').hasMatch(number)
+                                ? null
+                                : 'VAT number must be exactly 15 digits';
+                          },
                         ),
                       ),
                   ],
