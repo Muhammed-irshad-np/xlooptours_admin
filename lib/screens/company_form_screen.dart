@@ -32,7 +32,17 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
 
   // Case Code Logic
   final ValueNotifier<bool> _usesCaseCode = ValueNotifier(false);
-  final _caseCodeLabelController = TextEditingController(text: 'Case Code');
+  static const _defaultCaseCodeLabel = 'Case Code';
+  final _caseCodeLabelController = TextEditingController(
+    text: _defaultCaseCodeLabel,
+  );
+
+  /// The label to save: the default one when the field was cleared.
+  String get _caseCodeLabelToSave {
+    final label = _caseCodeLabelController.text.trim();
+    return label.isEmpty ? _defaultCaseCodeLabel : label;
+  }
+
   final _newCaseCodeController = TextEditingController();
   final ValueNotifier<List<String>> _caseCodes = ValueNotifier([]);
   final _searchCaseCodeController = TextEditingController();
@@ -123,7 +133,7 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
             if (_usesCaseCode.value)
               ConfirmDetailEntry(
                 label: 'Case Code Label',
-                value: _caseCodeLabelController.text.trim(),
+                value: _caseCodeLabelToSave,
               ),
             if (_usesCaseCode.value && _caseCodes.value.isNotEmpty)
               ConfirmDetailEntry(
@@ -209,9 +219,7 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
               : _postalCodeController.text.trim(),
           // New Fields
           usesCaseCode: _usesCaseCode.value,
-          caseCodeLabel: _usesCaseCode.value
-              ? _caseCodeLabelController.text.trim()
-              : null,
+          caseCodeLabel: _usesCaseCode.value ? _caseCodeLabelToSave : null,
           caseCodes: _usesCaseCode.value ? _caseCodes.value : [],
           createdAt:
               widget.company?.createdAt ??
