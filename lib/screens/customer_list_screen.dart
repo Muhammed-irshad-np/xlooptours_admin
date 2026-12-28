@@ -585,11 +585,9 @@ class _CustomerListScreenState extends State<CustomerListScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _buildDetailRow('Name', customer.name, Icons.person),
-                      _buildDetailRow(
-                        'Email',
-                        customer.email ?? 'N/A',
-                        Icons.email,
-                      ),
+                      // No form asks for it, so only older records have one.
+                      if (customer.email?.trim().isNotEmpty ?? false)
+                        _buildDetailRow('Email', customer.email!, Icons.email),
                       _buildDetailRow('Phone', customer.phone, Icons.phone),
                       _buildDetailRow(
                         'Company',
