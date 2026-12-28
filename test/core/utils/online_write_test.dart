@@ -17,13 +17,16 @@ import 'package:xloop_invoice/features/employee/domain/entities/employee_entity.
 /// document is not implemented, so any write that could be queued offline
 /// fails the test with an UnimplementedError.
 class _Firestore implements FirebaseFirestore {
-  _Firestore({this.error, this.failures = 1 << 30});
+  _Firestore({this.error, this.failures = 1 << 30, this.readError});
 
   final Object? error;
 
   /// How many tries fail with [error] before one goes through.
   final int failures;
   int tries = 0;
+
+  /// What a read inside the transaction fails with.
+  final Object? readError;
   final List<String> writes = [];
 
   @override
@@ -42,8 +45,14 @@ class _Firestore implements FirebaseFirestore {
     // And it gives up on a request itself after 15 seconds.
     expect(timeout, greaterThan(const Duration(seconds: 15)));
     tries++;
-    final txn = _Txn();
-    final result = await handler(txn);
+    final txn = _Txn(readError);
+    final T result;
+    try {
+      result = await handler(txn);
+    } catch (_) {
+      // What the web SDK makes of any error thrown in the handler.
+      throw Exception('Dart exception thrown from converted Future.');
+    }
     if (error != null && tries <= failures) throw error!;
     writes.addAll(txn.writes);
     return result;
@@ -97,12 +106,17 @@ class _Storage implements FirebaseStorage {
 }
 
 class _Txn implements Transaction {
+  _Txn(this.readError);
+  final Object? readError;
   final List<String> writes = [];
 
   @override
   Future<DocumentSnapshot<T>> get<T extends Object?>(
     DocumentReference<T> ref,
-  ) async => _Snapshot() as DocumentSnapshot<T>;
+  ) async {
+    if (readError != null) throw readError!;
+    return _Snapshot() as DocumentSnapshot<T>;
+  }
 
   @override
   Transaction set<T>(DocumentReference<T> ref, T data, [SetOptions? options]) {
@@ -239,6 +253,17 @@ void main() {
     final db = _Firestore(error: offline['no connection']);
     await expectLater(checkOnline(db), throwsA(isA<NetworkException>()));
     expect(db.tries, 1);
+  });
+
+  test('a read that fails offline is reported as no connection', () async {
+    final db = _Firestore(readError: offline['no connection']);
+    await expectLater(checkOnline(db), throwsA(isA<NetworkException>()));
+    await expectLater(
+      _writes(db)['add employee']!(),
+      throwsA(isA<NetworkException>()),
+    );
+    expect(db.tries, 2);
+    expect(db.writes, isEmpty);
   });
 
   test('the connection check passes on any answer from the server', () async {
