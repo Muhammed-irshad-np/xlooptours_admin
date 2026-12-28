@@ -76,15 +76,18 @@ class _CustomerListScreenState extends State<CustomerListScreen> {
 
     if (confirmed == true) {
       if (context.mounted) {
-        await ActivityLogger.log(
-          context,
-          title: 'Customer Deleted',
-          message: 'Customer ${customer.name} has been deleted.',
-          relatedId: customer.id,
-        );
-
         try {
           await context.read<CustomerProvider>().deleteCustomer(customer.id);
+          // Only once it is really gone: this used to be logged first, so a
+          // delete that failed offline still showed up as done.
+          if (context.mounted) {
+            await ActivityLogger.log(
+              context,
+              title: 'Customer Deleted',
+              message: 'Customer ${customer.name} has been deleted.',
+              relatedId: customer.id,
+            );
+          }
         } catch (e) {
           if (context.mounted) {
             AppSnackBar.showError(context, 'Error deleting customer: $e');
