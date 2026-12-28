@@ -56,8 +56,18 @@ class CompanyRemoteDataSourceImpl implements CompanyRemoteDataSource {
         }
       }
 
+      // Offline, Firestore answers from the copy on this device. When that
+      // copy is empty it says nothing about whether companies exist.
+      if (allCompanies.isEmpty &&
+          (companiesSnapshot.metadata.isFromCache ||
+              customersSnapshot.metadata.isFromCache)) {
+        throw NetworkException();
+      }
+
       allCompanies.sort((a, b) => a.companyName.compareTo(b.companyName));
       return allCompanies;
+    } on NetworkException {
+      rethrow;
     } catch (e) {
       debugPrint('Error fetching companies in datasource: $e');
       throw ServerException('Failed to fetch companies');
