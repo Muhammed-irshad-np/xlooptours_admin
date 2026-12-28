@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:xloop_invoice/features/vehicle/data/models/vehicle_settings_model.dart';
 
+import '../../../../core/error/exceptions.dart';
 import '../../../../core/utils/network_timeout.dart';
 import '../../../../core/utils/online_write.dart';
 import '../../domain/entities/maintenance_service_type.dart';
@@ -254,7 +255,34 @@ class VehicleRemoteDataSourceImpl implements VehicleRemoteDataSource {
 
   @override
   Future<void> deleteVehicleMake(String id) async {
-    await firestore.collection('vehicle_makes').doc(id).delete();
+    // Always ask the server: the list a page loaded may be older, or may have
+    // failed to load and would make every make look unused.
+    const server = GetOptions(source: Source.server);
+    final makeRef = firestore.collection('vehicle_makes').doc(id);
+    try {
+      final make = await makeRef.get(server).withNetworkTimeout();
+      final name = make.data()?['name'] as String? ?? '';
+      final [vehicles, externalDrivers] = await Future.wait([
+        firestore.collection('vehicles').get(server),
+        // External drivers have their own vehicle, stored on the employee.
+        firestore
+            .collection('employees')
+            .where('externalVehicle.make', isGreaterThan: '')
+            .get(server),
+      ]).withNetworkTimeout();
+      final used = [
+        for (final doc in vehicles.docs) doc.data()['make'],
+        for (final doc in externalDrivers.docs)
+          (doc.data()['externalVehicle'] as Map?)?['make'],
+      ];
+      if (used.any((m) => m is String && isSameVehicleMake(m, name))) {
+        throw const VehicleMakeInUseException();
+      }
+    } on FirebaseException catch (e) {
+      if (e.code == 'unavailable') throw NetworkException();
+      rethrow;
+    }
+    await writeOnline(firestore, (txn) => txn.delete(makeRef));
   }
 
   @override

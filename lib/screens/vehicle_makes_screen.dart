@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:uuid/uuid.dart';
 import 'package:provider/provider.dart';
+import '../features/vehicle/domain/entities/vehicle_in_use.dart';
 import '../features/vehicle/domain/entities/vehicle_make_entity.dart';
 import '../features/vehicle/presentation/providers/vehicle_provider.dart';
 import '../core/widgets/modern_app_bar.dart';
@@ -50,12 +51,33 @@ class _VehicleMakesScreenState extends State<VehicleMakesScreen> {
     }
   }
 
-  Future<void> _deleteMake(String id) async {
+  void _showMakeInUse(VehicleMakeEntity make) {
+    showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Cannot Delete'),
+        content: Text(
+          'The vehicle make "${make.name}" cannot be deleted because it is '
+          'currently in use by one or more vehicles.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteMake(VehicleMakeEntity make) async {
     try {
       if (mounted) {
-        await context.read<VehicleProvider>().deleteVehicleMake(id);
+        await context.read<VehicleProvider>().deleteVehicleMake(make.id);
         _loadMakes();
       }
+    } on VehicleMakeInUseException {
+      if (mounted) _showMakeInUse(make);
     } catch (e) {
       if (mounted) {
         AppSnackBar.showError(context, 'Error deleting make: $e');
@@ -217,22 +239,7 @@ class _VehicleMakesScreenState extends State<VehicleMakesScreen> {
 
                                   // Check if the make is currently used by any vehicle.
                                   if (provider.isVehicleMakeInUse(make.id)) {
-                                    if (!mounted) return;
-                                    showDialog(
-                                      context: context,
-                                      builder: (c) => AlertDialog(
-                                        title: const Text('Cannot Delete'),
-                                        content: Text(
-                                          'The vehicle make "${make.name}" cannot be deleted because it is currently in use by one or more vehicles.',
-                                        ),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () => Navigator.pop(c),
-                                            child: const Text('OK'),
-                                          ),
-                                        ],
-                                      ),
-                                    );
+                                    _showMakeInUse(make);
                                     return;
                                   }
 
@@ -259,7 +266,7 @@ class _VehicleMakesScreenState extends State<VehicleMakesScreen> {
                                       ],
                                     ),
                                   );
-                                  if (confirm == true) _deleteMake(make.id);
+                                  if (confirm == true) _deleteMake(make);
                                 },
                               tooltip: 'Delete',
                             ),
