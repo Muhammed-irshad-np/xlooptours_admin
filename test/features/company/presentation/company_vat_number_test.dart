@@ -120,4 +120,23 @@ void main() {
     expect(find.text('Confirm & Save'), findsNothing);
     expect(repo.saved, isNull);
   });
+
+  testWidgets('a VAT number of the wrong length is refused', (t) async {
+    final repo = await _open(t, registered: true, number: '12');
+    await _save(t);
+    expect(find.text('VAT number must be exactly 15 digits'), findsOneWidget);
+    expect(find.text('Confirm & Save'), findsNothing);
+    expect(repo.saved, isNull);
+  });
+
+  testWidgets('letters and a 16th digit cannot be typed', (t) async {
+    final repo = await _open(t, registered: true, number: '12');
+    await t.enterText(
+      find.widgetWithText(TextFormField, 'Tax Registration Number *'),
+      'AB${number}9',
+    );
+    await _save(t);
+    await _confirm(t);
+    expect(repo.saved?.taxRegistrationNumber, number);
+  });
 }
