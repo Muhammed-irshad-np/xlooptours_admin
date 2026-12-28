@@ -456,7 +456,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                         borderRadius: BorderRadius.circular(8.r),
                       ),
                       helperText:
-                          'What they type at login. Linking an employee only fills this if empty — it is not the employee contact email.',
+                          'What they type at login. Filled in from the linked employee; you can change it.',
                     ),
                     validator: (val) =>
                         InputValidators.email(val, label: 'Login email'),
