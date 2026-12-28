@@ -19,6 +19,7 @@ import '../core/utils/activity_logger.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
 
 import '../widgets/add_maintenance_record_dialog.dart';
+import '../widgets/responsive_layout.dart';
 import 'tafweed_history_view_all_screen.dart';
 import '../features/vehicle/presentation/widgets/authorize_driver_to_vehicle_dialog.dart';
 
@@ -60,7 +61,7 @@ class VehicleDetailScreen extends StatelessWidget {
           children: [
             if (currentVehicle.imageUrl != null)
               Container(
-                height: 200,
+                height: ResponsiveLayout.isMobile(context) ? 200 : 360,
                 width: double.infinity,
                 margin: const EdgeInsets.only(bottom: 16),
                 decoration: BoxDecoration(
@@ -70,7 +71,9 @@ class VehicleDetailScreen extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 child: Image.network(
                   currentVehicle.imageUrl!,
-                  fit: BoxFit.cover,
+                  // The box is much wider than a photo on a laptop, so
+                  // filling it cut off the top and bottom.
+                  fit: BoxFit.contain,
                   loadingBuilder: (context, child, loadingProgress) {
                     if (loadingProgress == null) return child;
                     return const Center(child: CircularProgressIndicator());
@@ -541,6 +544,8 @@ class VehicleDetailScreen extends StatelessWidget {
 
   Widget _buildHistoryItem(BuildContext context, MaintenanceRecord record) {
     final dateStr = DateFormat('yyyy-MM-dd').format(record.date);
+    final isExtended = record.isExtended == true ||
+        (record.serviceType?.startsWith('Extension:') ?? false);
 
     // Attempt to find a suitable icon based on service type
     IconData icon = Icons.build_circle_outlined;
@@ -596,6 +601,8 @@ class VehicleDetailScreen extends StatelessWidget {
           style: GoogleFonts.inter(
             fontWeight: FontWeight.bold,
             fontSize: 15.sp,
+            // Extended maintenance titles are purple to set them apart from regular ones.
+            color: isExtended ? Colors.purple.shade700 : null,
           ),
         ),
         subtitle: Column(

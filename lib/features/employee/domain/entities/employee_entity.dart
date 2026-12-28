@@ -36,6 +36,8 @@ class EmployeeEntity extends Equatable {
   /// before codes existed has been backfilled.
   final String? employeeCode;
   final String fullName;
+  final String? firstName;
+  final String? lastName;
   final String position;
   final String email;
   final String phoneNumber;
@@ -55,6 +57,11 @@ class EmployeeEntity extends Equatable {
   /// drive fleet vehicles tracked separately.
   final ExternalVehicleInfo? externalVehicle;
   final bool isActive;
+
+  /// Marked when the employee has resigned. A resigned employee is always
+  /// inactive; the full resignation workflow will build on these fields.
+  final bool isResigned;
+  final DateTime? resignationDate;
   final String? imageUrl;
   final String? assignedVehicleId;
   final IqamaDocument? iqama;
@@ -73,6 +80,8 @@ class EmployeeEntity extends Equatable {
     required this.id,
     this.employeeCode,
     required this.fullName,
+    this.firstName,
+    this.lastName,
     required this.position,
     required this.email,
     required this.phoneNumber,
@@ -86,6 +95,8 @@ class EmployeeEntity extends Equatable {
     this.employmentType = EmploymentType.internal,
     this.externalVehicle,
     this.isActive = true,
+    this.isResigned = false,
+    this.resignationDate,
     this.imageUrl,
     this.assignedVehicleId,
     this.iqama,
@@ -133,6 +144,8 @@ class EmployeeEntity extends Equatable {
     String? id,
     String? employeeCode,
     String? fullName,
+    String? firstName,
+    String? lastName,
     String? position,
     String? email,
     String? phoneNumber,
@@ -146,6 +159,8 @@ class EmployeeEntity extends Equatable {
     String? employmentType,
     ExternalVehicleInfo? externalVehicle,
     bool? isActive,
+    bool? isResigned,
+    DateTime? resignationDate,
     String? imageUrl,
     String? assignedVehicleId,
     IqamaDocument? iqama,
@@ -170,11 +185,14 @@ class EmployeeEntity extends Equatable {
     bool clearQatarVisa = false,
     bool clearAuthorization = false,
     bool clearExternalVehicle = false,
+    bool clearResignationDate = false,
   }) {
     return EmployeeEntity(
       id: id ?? this.id,
       employeeCode: employeeCode ?? this.employeeCode,
       fullName: fullName ?? this.fullName,
+      firstName: firstName ?? this.firstName,
+      lastName: lastName ?? this.lastName,
       position: position ?? this.position,
       email: email ?? this.email,
       phoneNumber: phoneNumber ?? this.phoneNumber,
@@ -190,6 +208,10 @@ class EmployeeEntity extends Equatable {
           ? null
           : (externalVehicle ?? this.externalVehicle),
       isActive: isActive ?? this.isActive,
+      isResigned: isResigned ?? this.isResigned,
+      resignationDate: clearResignationDate
+          ? null
+          : (resignationDate ?? this.resignationDate),
       imageUrl: imageUrl ?? this.imageUrl,
       assignedVehicleId: assignedVehicleId ?? this.assignedVehicleId,
       iqama: clearIqama ? null : (iqama ?? this.iqama),
@@ -211,6 +233,8 @@ class EmployeeEntity extends Equatable {
     id,
     employeeCode,
     fullName,
+    firstName,
+    lastName,
     position,
     email,
     phoneNumber,
@@ -224,6 +248,8 @@ class EmployeeEntity extends Equatable {
     employmentType,
     externalVehicle,
     isActive,
+    isResigned,
+    resignationDate,
     imageUrl,
     assignedVehicleId,
     iqama,

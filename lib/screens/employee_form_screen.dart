@@ -1,9 +1,7 @@
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:xloop_invoice/core/utils/app_snack_bar.dart';
 import 'package:flutter/services.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -14,17 +12,20 @@ import 'package:provider/provider.dart';
 import '../features/employee/domain/entities/employee_documents.dart';
 import '../features/employee/domain/entities/employee_entity.dart';
 import '../features/employee/domain/entities/external_vehicle_info.dart';
+import '../features/employee/domain/required_employee_details.dart';
 import '../features/employee/presentation/providers/employee_provider.dart';
 import '../features/vehicle/domain/entities/vehicle_make_entity.dart';
 import '../features/vehicle/presentation/providers/vehicle_provider.dart';
 import '../widgets/custom_date_picker.dart';
 import 'vehicle_makes_screen.dart';
+import '../widgets/web_safe_image.dart';
 import '../core/widgets/modern_app_bar.dart';
 import '../core/utils/activity_logger.dart';
 import '../core/utils/change_diff_helper.dart';
 import '../core/constants/nationalities.dart';
 import '../widgets/searchable_dropdown.dart';
 import '../core/utils/form_validation_helper.dart';
+import '../core/utils/phone_length.dart';
 import '../core/widgets/confirm_save_dialog.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
 import '../features/notifications/presentation/providers/notification_provider.dart';
@@ -45,7 +46,8 @@ class EmployeeFormScreen extends StatefulWidget {
 class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  late TextEditingController _nameController;
+  late TextEditingController _firstNameController;
+  late TextEditingController _lastNameController;
   late TextEditingController _emailController;
   late TextEditingController _phoneController;
   late TextEditingController _idNumberController;
@@ -77,8 +79,11 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   final ValueNotifier<DateTime?> _joinDate = ValueNotifier(null);
   final ValueNotifier<DateTime?> _birthDate = ValueNotifier(null);
   final ValueNotifier<bool> _isActive = ValueNotifier(true);
+  final ValueNotifier<bool> _isResigned = ValueNotifier(false);
+  final ValueNotifier<DateTime?> _resignationDate = ValueNotifier(null);
   final ValueNotifier<String?> _currentImageUrl = ValueNotifier(null);
   final ValueNotifier<XFile?> _pickedImage = ValueNotifier(null);
+  Uint8List? _pickedImageBytes;
   final ImagePicker _picker = ImagePicker();
 
   // Document Specific Controllers
@@ -182,11 +187,24 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
 
   bool get _isExternal => _employmentType.value == EmploymentType.external;
 
+  /// Marks a label as required, for new employees only: older records may miss
+  /// some of these, and that must not block editing them.
+  String _requiredForNew(String label) =>
+      widget.employee == null ? '$label *' : label;
+
   @override
   void initState() {
     super.initState();
     final e = widget.employee;
-    _nameController = TextEditingController(text: e?.fullName ?? '');
+    // Employees saved before the name was split only have fullName, so
+    // fall back to splitting it at the first space.
+    final nameParts = (e?.fullName ?? '').trim().split(RegExp(r'\s+'));
+    _firstNameController = TextEditingController(
+      text: e?.firstName ?? nameParts.first,
+    );
+    _lastNameController = TextEditingController(
+      text: e?.lastName ?? nameParts.skip(1).join(' '),
+    );
     _emailController = TextEditingController(text: e?.email ?? '');
     _phoneController = TextEditingController(text: e?.phoneNumber ?? '');
     _idNumberController = TextEditingController(text: e?.idNumber ?? '');
@@ -209,6 +227,11 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     _loadVehicleMakes();
     _loadPositions();
     _primaryCountryCode = ValueNotifier(e?.countryCode ?? '+966');
+    if (e == null) {
+      // Start empty so they are chosen, not left on a default by mistake.
+      _selectedPosition.value = '';
+      _selectedGender.value = '';
+    }
 
     _iqamaNumberController = TextEditingController(
       text: e?.iqama?.number ?? '',
@@ -313,6 +336,8 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
       _joinDate.value = e.joinDate;
       _birthDate.value = e.birthDate;
       _isActive.value = e.isActive;
+      _isResigned.value = e.isResigned;
+      _resignationDate.value = e.resignationDate;
       _currentImageUrl.value = e.imageUrl;
     }
 
@@ -413,9 +438,14 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     );
   }
 
+  String get _fullName =>
+      '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'
+          .trim();
+
   @override
   void dispose() {
-    _nameController.dispose();
+    _firstNameController.dispose();
+    _lastNameController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
     _idNumberController.dispose();
@@ -438,6 +468,8 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     _joinDate.dispose();
     _birthDate.dispose();
     _isActive.dispose();
+    _isResigned.dispose();
+    _resignationDate.dispose();
     _currentImageUrl.dispose();
     _pickedImage.dispose();
 
@@ -482,13 +514,28 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   }
 
   Future<void> _selectDate(BuildContext context, bool isJoinDate) async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    // Join Date: from 5 years before the current year up to today.
+    // Date of Birth: the employee must be 18 to 70 years old today.
+    final firstDate = isJoinDate
+        ? DateTime(today.year - 5)
+        : DateTime(today.year - 71, today.month, today.day + 1);
+    final lastDate = isJoinDate
+        ? today
+        : DateTime(today.year - 18, today.month, today.day);
+    // A saved date may fall outside the range; showDatePicker asserts the
+    // initial date is inside it.
+    var initialDate = isJoinDate
+        ? (_joinDate.value ?? today)
+        : (_birthDate.value ?? DateTime(1990));
+    if (initialDate.isBefore(firstDate)) initialDate = firstDate;
+    if (initialDate.isAfter(lastDate)) initialDate = lastDate;
+
     final DateTime? picked = await showDatePicker(
       context: context,
-      initialDate: isJoinDate
-          ? (_joinDate.value ?? DateTime.now())
-          : (_birthDate.value ?? DateTime(1990)),
-      firstDate: DateTime(1950),
-      lastDate: DateTime(2100),
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
     if (picked != null) {
       if (isJoinDate) {
@@ -499,19 +546,47 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     }
   }
 
+  Future<void> _selectResignationDate(BuildContext context) async {
+    final now = DateTime.now();
+    // Resignation dates can go back at most 5 years. A record saved before
+    // this limit may hold an older date, so let the picker open on it.
+    final fiveYearsAgo = DateTime(now.year - 5, now.month, now.day);
+    final current = _resignationDate.value;
+    final firstDate =
+        current != null && current.isBefore(fiveYearsAgo) ? current : fiveYearsAgo;
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: current ?? now,
+      firstDate: firstDate,
+      lastDate: DateTime(2100),
+    );
+    if (picked != null) {
+      _resignationDate.value = picked;
+    }
+  }
+
+  /// Resigning always makes the employee inactive.
+  void _setResigned(bool resigned) {
+    _isResigned.value = resigned;
+    if (resigned) {
+      _isActive.value = false;
+      _resignationDate.value ??= DateTime.now();
+    }
+  }
+
   Future<void> _pickImage() async {
     try {
       final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
       if (image != null) {
-        // On web the picked file is only a blob URL that is read again at
-        // save time, which fails with "Could not load Blob from its URL" if
-        // the browser has dropped it by then. Hold the bytes instead.
+        // Read the bytes before notifying so the preview can show them; a
+        // web blob path doesn't load reliably as a NetworkImage. Upload from
+        // the same bytes too: the blob URL is read again at save time, which
+        // fails with "Could not load Blob from its URL" if the browser has
+        // dropped it by then.
+        final bytes = await image.readAsBytes();
+        _pickedImageBytes = bytes;
         _pickedImage.value = kIsWeb
-            ? XFile.fromData(
-                await image.readAsBytes(),
-                name: image.name,
-                mimeType: image.mimeType,
-              )
+            ? XFile.fromData(bytes, name: image.name, mimeType: image.mimeType)
             : image;
       }
     } catch (e) {
@@ -570,8 +645,38 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     return confirmed ?? false;
   }
 
+  static String _visaTypeLabel(VisaType type) => switch (type) {
+    VisaType.singleEntry => 'Single Entry',
+    VisaType.multipleEntry => 'Multiple Entry',
+  };
+
   Future<void> _saveEmployee() async {
     if (!validateAndRevealFirstError(_formKey.currentState!)) return;
+    if (_isResigned.value && _resignationDate.value == null) {
+      AppSnackBar.showError(context, 'Please select the resignation date');
+      return;
+    }
+    if (widget.employee == null) {
+      final missing = missingEmployeeDetails(
+        isExternal: _isExternal,
+        position: _selectedPosition.value,
+        gender: _selectedGender.value,
+        nationality: _nationalityController.text,
+        joinDate: _joinDate.value,
+        idType: _selectedIdType.value,
+        idNumber: _idNumberController.text,
+        iqamaNumber: _iqamaNumberController.text,
+        iqamaExpiry: _iqamaExpiryDate.value,
+        bahrainResidenceNumber: _bahrainResidenceNumberController.text,
+        bahrainResidenceExpiry: _bahrainResidenceExpiryDate.value,
+        passportNumber: _passportNumberController.text,
+        passportExpiry: _passportExpiryDate.value,
+      );
+      if (missing.isNotEmpty) {
+        AppSnackBar.showError(context, 'Please add: ${missing.join(', ')}');
+        return;
+      }
+    }
     if (!await _confirmConversionToExternal()) return;
 
     // Show confirmation dialog with entered details
@@ -580,7 +685,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
         title: 'Basic Information',
         icon: Icons.person_outline,
         entries: [
-          ConfirmDetailEntry(label: 'Name', value: _nameController.text.trim()),
+          ConfirmDetailEntry(label: 'Name', value: _fullName),
           ConfirmDetailEntry(label: 'Position', value: _selectedPosition.value),
           ConfirmDetailEntry(
             label: 'Type',
@@ -617,11 +722,18 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           ),
           ConfirmDetailEntry(
             label: 'Status',
-            value: _isActive.value ? 'Active' : 'Inactive',
+            value: _isResigned.value
+                ? 'Resigned'
+                : (_isActive.value ? 'Active' : 'Inactive'),
           ),
+          if (_isResigned.value)
+            ConfirmDetailEntry(
+              label: 'Resignation Date',
+              value: formatDateForConfirmation(_resignationDate.value),
+            ),
         ],
       ),
-      if (!_isExternal)
+      if (!_isExternal) ...[
         ConfirmDetailSection(
           title: 'Documents',
           icon: Icons.description_outlined,
@@ -633,6 +745,22 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
             ConfirmDetailEntry(
               label: 'Iqama Expiry',
               value: formatDateForConfirmation(_iqamaExpiryDate.value),
+            ),
+            ConfirmDetailEntry(
+              label: 'Bahrain Residence No.',
+              value: _bahrainResidenceNumberController.text.trim(),
+            ),
+            ConfirmDetailEntry(
+              label: 'Bahrain Residence Expiry',
+              value: formatDateForConfirmation(
+                _bahrainResidenceExpiryDate.value,
+              ),
+            ),
+            ConfirmDetailEntry(
+              label: 'Health Insurance Expiry',
+              value: formatDateForConfirmation(
+                _healthInsuranceExpiryDate.value,
+              ),
             ),
             ConfirmDetailEntry(
               label: 'Passport Name',
@@ -654,8 +782,113 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               label: 'License Expiry',
               value: formatDateForConfirmation(_licenseExpiryDate.value),
             ),
+            ConfirmDetailEntry(
+              label: 'License Country',
+              value: _licenseCountryController.text.trim(),
+            ),
+            if (_licenseNumberController.text.trim().isNotEmpty)
+              ConfirmDetailEntry(
+                label: 'License Type',
+                value: _selectedLicenseType.value == DrivingLicenseType.heavy
+                    ? 'Heavy'
+                    : 'Private',
+              ),
           ],
         ),
+        ConfirmDetailSection(
+          title: 'Saudi Visa',
+          icon: Icons.card_travel_outlined,
+          entries: [
+            ConfirmDetailEntry(
+              label: 'Visa No.',
+              value: _saudiVisaNumberController.text.trim(),
+            ),
+            ConfirmDetailEntry(
+              label: 'Expiry',
+              value: formatDateForConfirmation(_saudiVisaExpiryDate.value),
+            ),
+            if (_saudiVisaNumberController.text.trim().isNotEmpty)
+              ConfirmDetailEntry(
+                label: 'Type',
+                value: _visaTypeLabel(_selectedSaudiVisaType.value),
+              ),
+          ],
+        ),
+        ConfirmDetailSection(
+          title: 'Bahrain Visa',
+          icon: Icons.card_travel_outlined,
+          entries: [
+            ConfirmDetailEntry(
+              label: 'Visa No.',
+              value: _bahrainVisaNumberController.text.trim(),
+            ),
+            ConfirmDetailEntry(
+              label: 'Expiry',
+              value: formatDateForConfirmation(_bahrainVisaExpiryDate.value),
+            ),
+            if (_bahrainVisaNumberController.text.trim().isNotEmpty)
+              ConfirmDetailEntry(
+                label: 'Type',
+                value: _visaTypeLabel(_selectedBahrainVisaType.value),
+              ),
+          ],
+        ),
+        ConfirmDetailSection(
+          title: 'Dubai Visa',
+          icon: Icons.card_travel_outlined,
+          entries: [
+            ConfirmDetailEntry(
+              label: 'Visa No.',
+              value: _dubaiVisaNumberController.text.trim(),
+            ),
+            ConfirmDetailEntry(
+              label: 'Expiry',
+              value: formatDateForConfirmation(_dubaiVisaExpiryDate.value),
+            ),
+            if (_dubaiVisaNumberController.text.trim().isNotEmpty)
+              ConfirmDetailEntry(
+                label: 'Type',
+                value: _visaTypeLabel(_selectedDubaiVisaType.value),
+              ),
+          ],
+        ),
+        ConfirmDetailSection(
+          title: 'Qatar Visa',
+          icon: Icons.card_travel_outlined,
+          entries: [
+            ConfirmDetailEntry(
+              label: 'Visa No.',
+              value: _qatarVisaNumberController.text.trim(),
+            ),
+            ConfirmDetailEntry(
+              label: 'Expiry',
+              value: formatDateForConfirmation(_qatarVisaExpiryDate.value),
+            ),
+            if (_qatarVisaNumberController.text.trim().isNotEmpty)
+              ConfirmDetailEntry(
+                label: 'Type',
+                value: _visaTypeLabel(_selectedQatarVisaType.value),
+              ),
+          ],
+        ),
+        ConfirmDetailSection(
+          title: 'SIM Contacts',
+          icon: Icons.sim_card_outlined,
+          entries: [
+            for (final sim in _contactEntries.value.map((c) => c.toContact()))
+              if (sim.phoneNumber.isNotEmpty)
+                ConfirmDetailEntry(
+                  label: sim.label.isEmpty ? 'SIM' : sim.label,
+                  value: [
+                    '${sim.countryCode} ${sim.phoneNumber}',
+                    if (sim.rechargeExpiryDate != null)
+                      'recharge by '
+                          '${formatDateForConfirmation(sim.rechargeExpiryDate)}',
+                  ].join(', '),
+                ),
+          ],
+        ),
+      ],
       if (_isExternal && _isDriverPosition)
         ConfirmDetailSection(
           title: 'External Vehicle',
@@ -690,7 +923,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
       title: widget.employee == null
           ? 'Confirm Add Employee'
           : 'Confirm Update Employee',
-      entityName: _nameController.text.trim(),
+      entityName: _fullName,
       sections: sections,
     );
     if (confirmed != true) return;
@@ -892,7 +1125,9 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
       final newEmployee = EmployeeEntity(
         id: id,
         employeeCode: widget.employee?.employeeCode,
-        fullName: _nameController.text.trim(),
+        fullName: _fullName,
+        firstName: _firstNameController.text.trim(),
+        lastName: _lastNameController.text.trim(),
         position: _selectedPosition.value,
         // Everything below the minimal external set is deliberately blanked so
         // an Internal → External switch does not leave stale data behind.
@@ -915,7 +1150,9 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                 plateNumber: _plateNumberController.text.trim(),
               )
             : null,
-        isActive: _isActive.value,
+        isActive: _isResigned.value ? false : _isActive.value,
+        isResigned: _isResigned.value,
+        resignationDate: _isResigned.value ? _resignationDate.value : null,
         imageUrl: imageUrl,
         iqama: iqama,
         bahrainResidence: bahrainResidence,
@@ -971,7 +1208,12 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
 
       if (mounted) {
         Navigator.pop(context, true);
-        AppSnackBar.showSuccess(context, 'Employee saved successfully');
+        AppSnackBar.showSuccess(
+          context,
+          widget.employee == null
+              ? 'Employee added successfully'
+              : 'Employee details updated successfully',
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -986,7 +1228,8 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
 
   /// Everything the user can edit, for the unsaved-changes warning on back.
   List<Object?> _editableFields() => [
-    _nameController,
+    _firstNameController,
+    _lastNameController,
     _emailController,
     _phoneController,
     _primaryCountryCode,
@@ -1104,28 +1347,39 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                             return ValueListenableBuilder<String?>(
                               valueListenable: _currentImageUrl,
                               builder: (context, currentImageUrl, _) {
-                                return CircleAvatar(
-                                  radius: 50.r,
-                                  backgroundColor: Colors.grey[200],
-                                  backgroundImage: pickedImage != null
-                                      ? (kIsWeb
-                                            ? NetworkImage(pickedImage.path)
-                                            : FileImage(File(pickedImage.path))
-                                                  as ImageProvider)
-                                      : (currentImageUrl != null
-                                            ? CachedNetworkImageProvider(
-                                                currentImageUrl,
-                                              )
-                                            : null),
-                                  child:
-                                      (pickedImage == null &&
-                                          currentImageUrl == null)
-                                      ? Icon(
-                                          Icons.person,
-                                          size: 50.sp,
-                                          color: Colors.grey[400],
-                                        )
-                                      : null,
+                                final pickedBytes = pickedImage != null
+                                    ? _pickedImageBytes
+                                    : null;
+                                return Container(
+                                  width: 100.r,
+                                  height: 100.r,
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey[200],
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: ClipOval(
+                                    // A newly picked image replaces the saved one.
+                                    child: pickedBytes != null
+                                        ? Image.memory(
+                                            pickedBytes,
+                                            fit: BoxFit.cover,
+                                            width: 100.r,
+                                            height: 100.r,
+                                          )
+                                        : (currentImageUrl != null &&
+                                              currentImageUrl.isNotEmpty)
+                                        ? WebSafeImage(
+                                            imageUrl: currentImageUrl,
+                                            fit: BoxFit.cover,
+                                            width: 100.r,
+                                            height: 100.r,
+                                          )
+                                        : Icon(
+                                            Icons.person,
+                                            size: 50.sp,
+                                            color: Colors.grey[400],
+                                          ),
+                                  ),
                                 );
                               },
                             );
@@ -1173,41 +1427,48 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                     children: [
                       Expanded(
                         child: _buildTextField(
-                          controller: _nameController,
-                          label: 'Full Name *',
+                          controller: _firstNameController,
+                          label: 'First Name *',
                           icon: Icons.person,
                           isName: true,
-                          validator: (v) =>
-                              v!.isEmpty ? 'Please enter full name' : null,
+                          validator: (v) => v!.trim().isEmpty
+                              ? 'Please enter first name'
+                              : null,
                         ),
                       ),
                       SizedBox(width: 16.w),
                       Expanded(
-                        child: AnimatedBuilder(
-                          animation: Listenable.merge([
-                            _selectedPosition,
-                            _positions,
-                          ]),
-                          builder: (context, _) {
-                            final selectedPosition = _selectedPosition.value;
-                            return _buildDropdown(
-                              label: 'Position',
-                              value: selectedPosition,
-                              items: [
-                                if (!_positions.value.contains(
-                                  selectedPosition,
-                                ))
-                                  selectedPosition,
-                                ..._positions.value,
-                              ],
-                              onChanged: (val) {
-                                _selectedPosition.value = val!;
-                              },
-                            );
-                          },
+                        child: _buildTextField(
+                          controller: _lastNameController,
+                          label: 'Last Name',
+                          icon: Icons.person_outline,
+                          isName: true,
                         ),
                       ),
                     ],
+                  ),
+                  SizedBox(height: 16.h),
+                  AnimatedBuilder(
+                    animation: Listenable.merge([
+                      _selectedPosition,
+                      _positions,
+                    ]),
+                    builder: (context, _) {
+                      final selectedPosition = _selectedPosition.value;
+                      return _buildDropdown(
+                        label: _requiredForNew('Position'),
+                        value: selectedPosition,
+                        items: [
+                          if (selectedPosition.isNotEmpty &&
+                              !_positions.value.contains(selectedPosition))
+                            selectedPosition,
+                          ..._positions.value,
+                        ],
+                        onChanged: (val) {
+                          _selectedPosition.value = val!;
+                        },
+                      );
+                    },
                   ),
                   SizedBox(height: 16.h),
                   ValueListenableBuilder<String>(
@@ -1217,7 +1478,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _buildDropdown(
-                            label: 'Employment Type',
+                            label: _requiredForNew('Employment Type'),
                             value: employmentType,
                             items: EmploymentType.values,
                             onChanged: (val) => _employmentType.value = val!,
@@ -1260,16 +1521,49 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
 
                   SizedBox(height: 24.h),
                   Divider(),
-                  ValueListenableBuilder<bool>(
-                    valueListenable: _isActive,
-                    builder: (context, isActive, _) {
-                      return SwitchListTile(
-                        title: const Text('Active Employee'),
-                        subtitle: const Text(
-                          'Is this employee currently working?',
-                        ),
-                        value: isActive,
-                        onChanged: (val) => _isActive.value = val,
+                  AnimatedBuilder(
+                    animation: Listenable.merge([
+                      _isActive,
+                      _isResigned,
+                      _resignationDate,
+                    ]),
+                    builder: (context, _) {
+                      final isResigned = _isResigned.value;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SwitchListTile(
+                            title: const Text('Active Employee'),
+                            subtitle: Text(
+                              isResigned
+                                  ? 'Resigned employees are always inactive'
+                                  : 'Is this employee currently working?',
+                            ),
+                            value: _isActive.value,
+                            onChanged: isResigned
+                                ? null
+                                : (val) => _isActive.value = val,
+                          ),
+                          SwitchListTile(
+                            title: const Text('Resigned'),
+                            subtitle: const Text(
+                              'Has this employee resigned?',
+                            ),
+                            value: isResigned,
+                            activeTrackColor: Colors.red,
+                            onChanged: _setResigned,
+                          ),
+                          if (isResigned)
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 16.w),
+                              child: CustomDatePicker(
+                                label: 'Resignation Date',
+                                date: _resignationDate.value,
+                                onTap: () => _selectResignationDate(context),
+                                onClear: () => _resignationDate.value = null,
+                              ),
+                            ),
+                        ],
                       );
                     },
                   ),
@@ -1328,8 +1622,9 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               label: 'Mobile No *',
               icon: Icons.phone,
               keyboardType: TextInputType.phone,
-              validator: (v) =>
-                  v!.trim().isEmpty ? 'Please enter mobile number' : null,
+              validator: (v) => v!.trim().isEmpty
+                  ? 'Please enter mobile number'
+                  : _primaryPhoneLengthError(v),
             ),
           ),
         ],
@@ -1344,7 +1639,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               valueListenable: _selectedGender,
               builder: (context, selectedGender, _) {
                 return _buildDropdown(
-                  label: 'Gender',
+                  label: _requiredForNew('Gender'),
                   value: selectedGender,
                   items: _genders,
                   onChanged: (val) => _selectedGender.value = val!,
@@ -1433,6 +1728,34 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
         ),
       ],
     ];
+  }
+
+  /// A number already on the record is left alone, so an older one with the
+  /// wrong length doesn't block unrelated edits.
+  String? _primaryPhoneLengthError(String number) {
+    final saved = widget.employee;
+    if (saved != null &&
+        saved.phoneNumber == number &&
+        (saved.countryCode ?? '+966') == _primaryCountryCode.value) {
+      return null;
+    }
+    return phoneLengthError(_primaryCountryCode.value, number);
+  }
+
+  /// Same rule for a secondary SIM, which may also be left empty.
+  String? _simLengthError(_ContactEntry entry, String number) {
+    if (number.isEmpty) return null;
+    final unchanged =
+        widget.employee?.contacts.any(
+          (c) =>
+              c.id == entry.id &&
+              c.phoneNumber == number &&
+              c.countryCode == entry.countryCode.value,
+        ) ??
+        false;
+    return unchanged
+        ? null
+        : phoneLengthError(entry.countryCode.value, number);
   }
 
   Widget _buildCountryCodeDropdown() {
@@ -1615,8 +1938,9 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                         label: 'Primary Contact *',
                         icon: Icons.phone,
                         keyboardType: TextInputType.phone,
-                        validator: (v) =>
-                            v!.isEmpty ? 'Please enter phone number' : null,
+                        validator: (v) => v!.isEmpty
+                            ? 'Please enter phone number'
+                            : _primaryPhoneLengthError(v),
                       ),
                     ),
                     SizedBox(width: 16.w),
@@ -1643,7 +1967,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                         valueListenable: _selectedGender,
                         builder: (context, selectedGender, _) {
                           return _buildDropdown(
-                            label: 'Gender',
+                            label: _requiredForNew('Gender'),
                             value: selectedGender,
                             items: _genders,
                             onChanged: (val) => _selectedGender.value = val!,
@@ -1705,7 +2029,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                         valueListenable: _joinDate,
                         builder: (context, joinDate, _) {
                           return CustomDatePicker(
-                            label: 'Join Date',
+                            label: _requiredForNew('Join Date'),
                             date: joinDate,
                             onTap: () => _selectDate(context, true),
                             onClear: () => _joinDate.value = null,
@@ -1720,6 +2044,15 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                 Divider(),
                 SizedBox(height: 16.h),
                 _buildSectionTitle('Documents & Expiries'),
+                if (widget.employee == null) ...[
+                  SizedBox(height: 8.h),
+                  Text(
+                    'Needed for a new employee: passport, and an Iqama or '
+                    'Bahrain residence ID. Saudi and other GCC nationals need '
+                    'a National ID above instead of an Iqama.',
+                    style: TextStyle(fontSize: 12.sp, color: Colors.grey[700]),
+                  ),
+                ],
                 SizedBox(height: 16.h),
 
                 // Iqama Card
@@ -1917,7 +2250,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                           Expanded(
                             child: _buildTextField(
                               controller: _passportNumberController,
-                              label: 'Passport No.',
+                              label: _requiredForNew('Passport No.'),
                               icon: Icons.numbers,
                             ),
                           ),
@@ -1927,7 +2260,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                               valueListenable: _passportExpiryDate,
                               builder: (context, date, _) {
                                 return CustomDatePicker(
-                                  label: 'Expiry',
+                                  label: _requiredForNew('Expiry'),
                                   date: date,
                                   onTap: () async {
                                     final picked = await showDatePicker(
@@ -2468,7 +2801,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     return SearchableDropdown<String>(
       items: kNationalities,
       value: value.isEmpty ? null : value,
-      labelText: 'Nationality',
+      labelText: _requiredForNew('Nationality'),
       searchHint: 'Search nationality…',
       itemToString: (n) => n,
       onChanged: (val) => _nationalityController.text = val ?? '',
@@ -2523,7 +2856,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     required void Function(String?) onChanged,
   }) {
     return DropdownButtonFormField<String>(
-      initialValue: value,
+      initialValue: value.isEmpty ? null : value,
       decoration: InputDecoration(
         labelText: label,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -2837,6 +3170,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                   label: 'Phone Number',
                   icon: Icons.phone,
                   keyboardType: TextInputType.phone,
+                  validator: (v) => _simLengthError(entry, v!),
                 ),
               ),
             ],

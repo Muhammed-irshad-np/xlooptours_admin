@@ -17,7 +17,7 @@ import '../widgets/responsive_layout.dart';
 import 'employee_details_screen.dart';
 import 'employee_form_screen.dart';
 import 'employee_master_screen.dart';
-import 'employee_expiry_tracker_screen.dart';
+import 'home_pages.dart';
 import '../core/widgets/modern_app_bar.dart';
 import '../core/widgets/modern_tab_bar.dart';
 import '../core/utils/activity_logger.dart';
@@ -269,14 +269,21 @@ class _EmployeesScreenState extends State<EmployeesScreen>
     );
 
     if (confirmed == true && mounted) {
-      await context.read<EmployeeProvider>().deleteEmployee(employee.id);
-      if (mounted) {
-        await ActivityLogger.log(
-          context,
-          title: 'Employee Deleted',
-          message: 'Employee ${employee.fullName} has been deleted.',
-          relatedId: employee.id,
-        );
+      try {
+        await context.read<EmployeeProvider>().deleteEmployee(employee.id);
+        if (mounted) {
+          AppSnackBar.showSuccess(context, 'Employee deleted successfully');
+          await ActivityLogger.log(
+            context,
+            title: 'Employee Deleted',
+            message: 'Employee ${employee.fullName} has been deleted.',
+            relatedId: employee.id,
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          AppSnackBar.showError(context, 'Error deleting employee: $e');
+        }
       }
       _loadEmployees();
     }
@@ -285,14 +292,24 @@ class _EmployeesScreenState extends State<EmployeesScreen>
   Future<void> _toggleStatus(EmployeeEntity employee, bool isActive) async {
     final updatedEmployee = employee.copyWith(isActive: isActive);
     if (mounted) {
-      await context.read<EmployeeProvider>().updateEmployee(updatedEmployee);
-      if (mounted) {
-        await ActivityLogger.log(
-          context,
-          title: 'Employee Status Updated',
-          message: 'Employee ${employee.fullName} is now ${isActive ? 'ACTIVE' : 'INACTIVE'}.',
-          relatedId: employee.id,
-        );
+      try {
+        await context.read<EmployeeProvider>().updateEmployee(updatedEmployee);
+        if (mounted) {
+          AppSnackBar.showSuccess(
+            context,
+            'Employee ${isActive ? 'activated' : 'deactivated'} successfully',
+          );
+          await ActivityLogger.log(
+            context,
+            title: 'Employee Status Updated',
+            message: 'Employee ${employee.fullName} is now ${isActive ? 'ACTIVE' : 'INACTIVE'}.',
+            relatedId: employee.id,
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          AppSnackBar.showError(context, 'Error updating employee status: $e');
+        }
       }
       _loadEmployees();
     }
@@ -308,12 +325,7 @@ class _EmployeesScreenState extends State<EmployeesScreen>
             padding: EdgeInsets.symmetric(vertical: 8.h),
             child: TextButton.icon(
               onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const EmployeeExpiryTrackerScreen(),
-                  ),
-                );
+                openHomePage(context, HomePage.employeeExpiries);
               },
               icon: Icon(Icons.filter_list_alt, size: 16.sp, color: Colors.blue[700]),
               label: Text(
@@ -450,10 +462,6 @@ class _EmployeesScreenState extends State<EmployeesScreen>
                 ),
               ],
             ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _navigateToForm(null),
-        child: const Icon(Icons.add),
-      ),
     );
   }
 

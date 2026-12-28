@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../utils/leave_page_warning.dart';
+
 /// Asks the user to confirm before leaving a form whose fields were edited.
 ///
 /// [fields] lists every value the user can edit. [TextEditingController]s and
@@ -13,6 +15,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 ///
 /// Only back navigation (app bar back button, system back, `maybePop`) is
 /// intercepted. `Navigator.pop` after a successful save leaves without asking.
+///
+/// On the web, refreshing or closing the tab asks too, in the browser's words.
 class UnsavedChangesGuard extends StatefulWidget {
   const UnsavedChangesGuard({
     super.key,
@@ -34,11 +38,19 @@ class UnsavedChangesGuard extends StatefulWidget {
 class UnsavedChangesGuardState extends State<UnsavedChangesGuard> {
   late List<Object?> _baseline;
   bool _confirming = false;
+  late final void Function() _stopWarning;
 
   @override
   void initState() {
     super.initState();
     _baseline = _snapshot();
+    _stopWarning = warnBeforeLeavingPage(() => widget.enabled && isDirty);
+  }
+
+  @override
+  void dispose() {
+    _stopWarning();
+    super.dispose();
   }
 
   /// Treats the current field values as saved.

@@ -2,16 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:xloop_invoice/core/utils/app_snack_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:xloop_invoice/screens/home_pages.dart';
 import 'package:xloop_invoice/screens/vehicle_master_screen.dart'; // Added
 import 'package:xloop_invoice/screens/all_vehicles_maintenance_history_screen.dart';
 import 'package:xloop_invoice/screens/vehicle_detail_screen.dart';
-import 'package:xloop_invoice/screens/vehicle_expiry_tracker_screen.dart';
 import 'package:provider/provider.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
 import '../widgets/add_maintenance_record_dialog.dart';
 import '../features/employee/domain/entities/employee_entity.dart';
 import '../features/employee/presentation/providers/employee_provider.dart';
 import '../features/vehicle/domain/entities/vehicle_entity.dart';
+import '../features/vehicle/domain/entities/vehicle_in_use.dart';
 import '../features/vehicle/presentation/providers/vehicle_provider.dart';
 import '../features/notifications/presentation/providers/notification_provider.dart';
 import '../features/xloop_vault/presentation/providers/vault_provider.dart';
@@ -29,6 +30,8 @@ class VehiclesScreen extends StatefulWidget {
 
 class _VehiclesScreenState extends State<VehiclesScreen> {
   bool _showInactive = false;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
   final ValueNotifier<Map<String, EmployeeEntity>> _driversMap = ValueNotifier(
     {},
   );
@@ -36,6 +39,7 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
   @override
   void dispose() {
     _driversMap.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -78,6 +82,67 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     }
   }
 
+  static String _normalizePlate(String s) =>
+      s.toLowerCase().replaceAll(RegExp(r'[\s\-]'), '');
+
+  /// Matches the search text against the vehicle name (make + model),
+  /// number plate, or the name of any driver holding a current Tafweed.
+  bool _matchesSearch(
+    VehicleEntity vehicle,
+    Map<String, EmployeeEntity> driversMap,
+  ) {
+    final query = _searchQuery.trim().toLowerCase();
+    if (query.isEmpty) return true;
+
+    final name = '${vehicle.make} ${vehicle.model}'.toLowerCase();
+    if (name.contains(query)) return true;
+
+    final plateQuery = _normalizePlate(query);
+    if (plateQuery.isNotEmpty &&
+        _normalizePlate(vehicle.plateNumber).contains(plateQuery)) {
+      return true;
+    }
+
+    for (final tafweed in vehicle.tafweeds ?? const []) {
+      final driverName = driversMap[tafweed.driverId]?.fullName;
+      if (driverName != null && driverName.toLowerCase().contains(query)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Widget _buildSearchBar() {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 16.w, 16.w, 0),
+      child: TextField(
+        controller: _searchController,
+        decoration: InputDecoration(
+          hintText: 'Search by vehicle name, plate or Tafweed driver...',
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _searchQuery.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.clear),
+                  tooltip: 'Clear search',
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _searchQuery = '');
+                  },
+                ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 12,
+          ),
+        ),
+        onChanged: (val) => setState(() => _searchQuery = val),
+      ),
+    );
+  }
+
   Future<void> _navigateToAddEdit({VehicleEntity? vehicle}) async {
     final result = await context.push('/vehicles/form', extra: vehicle);
     if (result == true) {
@@ -96,10 +161,35 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     }
   }
 
+  void _showVehicleInUse(VehicleInUseException reason) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cannot Delete'),
+        content: Text(reason.toString()),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _deleteVehicle(String id) async {
     final isAdmin = context.read<AuthProvider>().user?.isAdmin ?? false;
     if (!isAdmin) {
       AppSnackBar.showWarning(context, 'Only admins can delete vehicles.');
+      return;
+    }
+    final inUse = context
+        .read<VehicleProvider>()
+        .vehicles
+        .firstWhere((v) => v.id == id)
+        .inUseReasons;
+    if (inUse.isNotEmpty) {
+      _showVehicleInUse(VehicleInUseException(inUse));
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -126,9 +216,24 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
       final vehicleProvider = context.read<VehicleProvider>();
       final vehicle = vehicleProvider.vehicles.firstWhere((v) => v.id == id);
       
-      await vehicleProvider.deleteVehicle(id);
-      
+      try {
+        await vehicleProvider.deleteVehicle(id);
+      } on VehicleInUseException catch (e) {
+        if (mounted) _showVehicleInUse(e);
+        _loadData();
+        return;
+      } catch (e) {
+        if (mounted) {
+          AppSnackBar.showError(context, 'The vehicle was not deleted: $e');
+        }
+        return;
+      }
+
       if (mounted) {
+        AppSnackBar.showSuccess(
+          context,
+          'Vehicle detail for ${vehicle.make} ${vehicle.model} deleted successfully.',
+        );
         await ActivityLogger.log(
           context,
           title: 'Vehicle Deleted',
@@ -182,12 +287,7 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
             padding: EdgeInsets.symmetric(vertical: 8.h),
             child: TextButton.icon(
               onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const VehicleExpiryTrackerScreen(),
-                  ),
-                );
+                openHomePage(context, HomePage.vehicleExpiries);
               },
               icon: Icon(Icons.filter_list_alt, size: 16.sp, color: Colors.blue[700]),
               label: Text(
@@ -226,51 +326,69 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
             // Tab 1: Fleet List (Existing UI)
             isLoading
                 ? const Center(child: CircularProgressIndicator())
-                : filteredVehicles.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.directions_car_outlined,
-                          size: 80.sp,
-                          color: Colors.grey,
-                        ),
-                        SizedBox(height: 16.h),
-                        Text(
-                          vehicles.isEmpty
-                              ? 'No vehicles found'
-                              : 'No vehicles match the filter',
-                          style: TextStyle(color: Colors.grey, fontSize: 18.sp),
-                        ),
-                        SizedBox(height: 16.h),
-                        if (vehicles.isEmpty)
-                          ElevatedButton(
-                            onPressed: () => _navigateToAddEdit(),
-                            child: const Text('Add Vehicle'),
-                          ),
-                      ],
-                    ),
-                  )
-                : ValueListenableBuilder<Map<String, EmployeeEntity>>(
-                    valueListenable: _driversMap,
-                    builder: (context, driversMap, _) {
-                      return ListView.separated(
-                        padding: EdgeInsets.all(16.w),
-                        itemCount: filteredVehicles.length,
-                        separatorBuilder: (context, index) =>
-                            SizedBox(height: 16.h),
-                        itemBuilder: (context, index) {
-                          final vehicle = filteredVehicles[index];
-                          final driver = vehicle.currentDriverId != null
-                              ? driversMap[vehicle.currentDriverId]
-                              : null;
+                : Column(
+                    children: [
+                      if (vehicles.isNotEmpty) _buildSearchBar(),
+                      Expanded(
+                        child: ValueListenableBuilder<Map<String, EmployeeEntity>>(
+                          valueListenable: _driversMap,
+                          builder: (context, driversMap, _) {
+                            final searchedVehicles = filteredVehicles
+                                .where((v) => _matchesSearch(v, driversMap))
+                                .toList();
 
-                          return _buildVehicleCard(vehicle, driver);
-                        },
-                      );
-                    },
+                            if (searchedVehicles.isEmpty) {
+                              return Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.directions_car_outlined,
+                                      size: 80.sp,
+                                      color: Colors.grey,
+                                    ),
+                                    SizedBox(height: 16.h),
+                                    Text(
+                                      vehicles.isEmpty
+                                          ? 'No vehicles found'
+                                          : _searchQuery.trim().isNotEmpty
+                                          ? 'No vehicles match your search'
+                                          : 'No vehicles match the filter',
+                                      style: TextStyle(
+                                        color: Colors.grey,
+                                        fontSize: 18.sp,
+                                      ),
+                                    ),
+                                    SizedBox(height: 16.h),
+                                    if (vehicles.isEmpty)
+                                      ElevatedButton(
+                                        onPressed: () => _navigateToAddEdit(),
+                                        child: const Text('Add Vehicle'),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            }
+
+                            return ListView.separated(
+                              padding: EdgeInsets.all(16.w),
+                              itemCount: searchedVehicles.length,
+                              separatorBuilder: (context, index) =>
+                                  SizedBox(height: 16.h),
+                              itemBuilder: (context, index) {
+                                final vehicle = searchedVehicles[index];
+                                final driver = vehicle.currentDriverId != null
+                                    ? driversMap[vehicle.currentDriverId]
+                                    : null;
+
+                                return _buildVehicleCard(vehicle, driver);
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                   ),
 
             // Tab 2: All Maintenance History

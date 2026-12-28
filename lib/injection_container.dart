@@ -1,3 +1,4 @@
+import 'core/utils/connection_check.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:firebase_storage/firebase_storage.dart';
@@ -407,6 +408,7 @@ Future<void> init() async {
   sl.registerLazySingleton(() => DeleteVehicleUseCase(sl()));
   sl.registerLazySingleton(() => UploadVehicleImageUseCase(sl()));
   sl.registerLazySingleton(() => UploadVehicleDocumentUseCase(sl()));
+  sl.registerLazySingleton(() => ConnectionCheck(sl()));
   sl.registerLazySingleton(() => GetVehiclesNeedingOdometerUpdateUseCase());
   sl.registerLazySingleton(() => GetVehicleMaintenanceAlertsUseCase());
   sl.registerLazySingleton(() => GetVehicleFollowUpAlertsUseCase());

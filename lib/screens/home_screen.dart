@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
 import '../widgets/responsive_layout.dart';
+import 'home_pages.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -89,7 +90,7 @@ class HomeScreen extends StatelessWidget {
         width: width,
         child: OutlinedButton.icon(
           onPressed: () {
-            context.push('/analytics');
+            openHomePage(context, HomePage.analytics);
           },
           icon: const Icon(Icons.analytics),
           label: const Text('Analytics'),
@@ -105,7 +106,7 @@ class HomeScreen extends StatelessWidget {
         width: width,
         child: OutlinedButton.icon(
           onPressed: () {
-            context.push('/invoices');
+            openHomePage(context, HomePage.savedInvoices);
           },
           icon: const Icon(Icons.folder_open),
           label: const Text('Saved Invoices'),

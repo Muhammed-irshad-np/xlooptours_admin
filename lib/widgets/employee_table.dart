@@ -1,5 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
+    show ImageRenderMethodForWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:intl/intl.dart';
@@ -8,7 +11,6 @@ import 'package:provider/provider.dart';
 import '../core/widgets/action_items_dialog.dart';
 import '../features/employee/domain/entities/employee_entity.dart';
 import '../features/notifications/presentation/providers/notification_provider.dart';
-import 'web_safe_image.dart';
 
 /// Paginated employee list: a table on wide screens, compact rows on phones.
 /// Tapping an employee's name opens their details.
@@ -372,12 +374,19 @@ class _EmployeeTableState extends State<EmployeeTable> {
       ),
       child: ClipOval(
         child: hasImage
-            ? WebSafeImage(
+            // A Flutter-drawn image, not an HTML <img> platform view: the
+            // platform view went blank whenever the page rebuilt (search,
+            // filters, dialogs, paging), leaving an empty circle.
+            ? CachedNetworkImage(
                 imageUrl: employee.imageUrl!,
+                // Drawn from the downloaded bytes. The default keeps a browser image
+                // that some Flutter versions paint black when it is shown again.
+                imageRenderMethodForWeb: ImageRenderMethodForWeb.HttpGet,
                 fit: BoxFit.cover,
                 width: size,
                 height: size,
-                errorWidget: _buildInitial(employee, size),
+                placeholder: (_, _) => _buildInitial(employee, size),
+                errorWidget: (_, _, _) => _buildInitial(employee, size),
               )
             : _buildInitial(employee, size),
       ),
@@ -420,7 +429,12 @@ class _EmployeeTableState extends State<EmployeeTable> {
   }
 
   Widget _buildStatus(EmployeeEntity employee) {
-    final color = employee.isActive ? Colors.green[700]! : Colors.grey;
+    final color = employee.isResigned
+        ? Colors.red[700]!
+        : (employee.isActive ? Colors.green[700]! : Colors.grey);
+    final resignedOn = employee.resignationDate != null
+        ? ' · ${DateFormat('MMM dd, yyyy').format(employee.resignationDate!)}'
+        : '';
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -432,7 +446,9 @@ class _EmployeeTableState extends State<EmployeeTable> {
         const SizedBox(width: 6),
         Flexible(
           child: Text(
-            employee.isActive ? 'Active' : 'Inactive',
+            employee.isResigned
+                ? 'Resigned$resignedOn'
+                : (employee.isActive ? 'Active' : 'Inactive'),
             style: TextStyle(
               fontSize: 12.sp,
               color: color,
@@ -509,22 +525,24 @@ class _EmployeeTableState extends State<EmployeeTable> {
             ],
           ),
         ),
-        PopupMenuItem(
-          value: 'status',
-          child: Row(
-            children: [
-              Icon(
-                employee.isActive
-                    ? Icons.toggle_off_outlined
-                    : Icons.toggle_on_outlined,
-                size: 20,
-                color: employee.isActive ? Colors.grey : Colors.green,
-              ),
-              const SizedBox(width: 8),
-              Text(employee.isActive ? 'Mark Inactive' : 'Mark Active'),
-            ],
+        // Resigned employees stay inactive; un-resign via Edit.
+        if (!employee.isResigned)
+          PopupMenuItem(
+            value: 'status',
+            child: Row(
+              children: [
+                Icon(
+                  employee.isActive
+                      ? Icons.toggle_off_outlined
+                      : Icons.toggle_on_outlined,
+                  size: 20,
+                  color: employee.isActive ? Colors.grey : Colors.green,
+                ),
+                const SizedBox(width: 8),
+                Text(employee.isActive ? 'Mark Inactive' : 'Mark Active'),
+              ],
+            ),
           ),
-        ),
         if (widget.canDelete)
           const PopupMenuItem(
             value: 'delete',

@@ -11,6 +11,8 @@ class EmployeeModel extends EmployeeEntity {
     required super.id,
     super.employeeCode,
     required super.fullName,
+    super.firstName,
+    super.lastName,
     required super.position,
     required super.email,
     required super.phoneNumber,
@@ -24,6 +26,8 @@ class EmployeeModel extends EmployeeEntity {
     super.employmentType,
     super.externalVehicle,
     super.isActive = true,
+    super.isResigned = false,
+    super.resignationDate,
     super.imageUrl,
     super.assignedVehicleId,
     super.iqama,
@@ -45,6 +49,8 @@ class EmployeeModel extends EmployeeEntity {
       // Left out when null so an update() can never wipe an assigned code.
       if (employeeCode != null) 'employeeCode': employeeCode,
       'fullName': fullName,
+      'firstName': firstName,
+      'lastName': lastName,
       'position': position,
       'email': email,
       'phoneNumber': phoneNumber,
@@ -63,6 +69,8 @@ class EmployeeModel extends EmployeeEntity {
           ? ExternalVehicleInfoModel.fromEntity(externalVehicle!).toJson()
           : null,
       'isActive': isActive,
+      'isResigned': isResigned,
+      'resignationDate': resignationDate?.toIso8601String(),
       'imageUrl': imageUrl,
       'assignedVehicleId': assignedVehicleId,
       'iqama': iqama != null
@@ -151,6 +159,8 @@ class EmployeeModel extends EmployeeEntity {
       id: json['id'] as String,
       employeeCode: json['employeeCode'] as String?,
       fullName: json['fullName'] as String,
+      firstName: json['firstName'] as String?,
+      lastName: json['lastName'] as String?,
       position: json['position'] as String,
       email: json['email'] as String? ?? '',
       phoneNumber: json['phoneNumber'] as String? ?? '',
@@ -176,6 +186,10 @@ class EmployeeModel extends EmployeeEntity {
             )
           : null,
       isActive: json['isActive'] as bool? ?? true,
+      isResigned: json['isResigned'] as bool? ?? false,
+      resignationDate: json['resignationDate'] != null
+          ? DateTime.tryParse(json['resignationDate'] as String)
+          : null,
       imageUrl: json['imageUrl'] as String?,
       assignedVehicleId: json['assignedVehicleId'] as String?,
       iqama: json['iqama'] != null
@@ -265,6 +279,8 @@ class EmployeeModel extends EmployeeEntity {
       id: entity.id,
       employeeCode: entity.employeeCode,
       fullName: entity.fullName,
+      firstName: entity.firstName,
+      lastName: entity.lastName,
       position: entity.position,
       email: entity.email,
       phoneNumber: entity.phoneNumber,
@@ -278,6 +294,8 @@ class EmployeeModel extends EmployeeEntity {
       employmentType: entity.employmentType,
       externalVehicle: entity.externalVehicle,
       isActive: entity.isActive,
+      isResigned: entity.isResigned,
+      resignationDate: entity.resignationDate,
       imageUrl: entity.imageUrl,
       assignedVehicleId: entity.assignedVehicleId,
       iqama: entity.iqama,
@@ -299,6 +317,8 @@ class EmployeeModel extends EmployeeEntity {
     String? id,
     String? employeeCode,
     String? fullName,
+    String? firstName,
+    String? lastName,
     String? position,
     String? email,
     String? phoneNumber,
@@ -312,6 +332,8 @@ class EmployeeModel extends EmployeeEntity {
     String? employmentType,
     ExternalVehicleInfo? externalVehicle,
     bool? isActive,
+    bool? isResigned,
+    DateTime? resignationDate,
     String? imageUrl,
     String? assignedVehicleId,
     IqamaDocument? iqama,
@@ -337,11 +359,14 @@ class EmployeeModel extends EmployeeEntity {
     bool clearQatarVisa = false,
     bool clearAuthorization = false,
     bool clearExternalVehicle = false,
+    bool clearResignationDate = false,
   }) {
     return EmployeeModel(
       id: id ?? this.id,
       employeeCode: employeeCode ?? this.employeeCode,
       fullName: fullName ?? this.fullName,
+      firstName: firstName ?? this.firstName,
+      lastName: lastName ?? this.lastName,
       position: position ?? this.position,
       email: email ?? this.email,
       phoneNumber: phoneNumber ?? this.phoneNumber,
@@ -357,6 +382,10 @@ class EmployeeModel extends EmployeeEntity {
           ? null
           : (externalVehicle ?? this.externalVehicle),
       isActive: isActive ?? this.isActive,
+      isResigned: isResigned ?? this.isResigned,
+      resignationDate: clearResignationDate
+          ? null
+          : (resignationDate ?? this.resignationDate),
       imageUrl: imageUrl ?? this.imageUrl,
       assignedVehicleId: assignedVehicleId ?? this.assignedVehicleId,
       iqama: clearIqama ? null : (iqama ?? this.iqama),
