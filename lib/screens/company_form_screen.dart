@@ -213,6 +213,8 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
               ? _caseCodeLabelController.text.trim()
               : null,
           caseCodes: _usesCaseCode.value ? _caseCodes.value : [],
+          // Only the status switch on the list may change this.
+          status: widget.company?.status ?? 'ACTIVE',
           createdAt:
               widget.company?.createdAt ??
               DateTime.now(), // Preserve creation time if editing
