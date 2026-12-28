@@ -4,6 +4,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/utils/network_timeout.dart';
+import '../../../../core/utils/online_write.dart';
 import '../../domain/entities/employee_entity.dart';
 import '../models/employee_model.dart';
 import '../models/employee_role_model.dart';
@@ -75,14 +76,14 @@ class EmployeeRemoteDataSourceImpl implements EmployeeRemoteDataSource {
   @override
   Future<String> insertEmployee(EmployeeModel employee) async {
     final employeeRef = firestore.collection('employees').doc(employee.id);
-    return firestore.runTransaction((txn) async {
+    return runOnline(firestore, (txn) async {
       final counter = await txn.get(_codeCounter);
       final next = _lastIssuedNumber(counter) + 1;
       final code = EmployeeCode.format(next);
       txn.set(_codeCounter, {'value': next}, SetOptions(merge: true));
       txn.set(employeeRef, employee.copyWith(employeeCode: code).toJson());
       return code;
-    }).withNetworkTimeout();
+    });
   }
 
   /// Version of the numbering order, kept on the counter doc as `scheme`.
@@ -165,42 +166,33 @@ class EmployeeRemoteDataSourceImpl implements EmployeeRemoteDataSource {
 
   @override
   Future<void> updateEmployee(EmployeeModel employee) async {
-    await firestore
-        .collection('employees')
-        .doc(employee.id)
-        .update(employee.toJson())
-        .withNetworkTimeout();
-  }
-
-  @override
-  Future<void> deleteEmployee(String id) async {
-    await _unlinkLoginAccounts(id);
-    await firestore
-        .collection('employees')
-        .doc(id)
-        .delete()
-        .withNetworkTimeout();
+    final ref = firestore.collection('employees').doc(employee.id);
+    await writeOnline(firestore, (txn) => txn.update(ref, employee.toJson()));
   }
 
   /// A login account outlives its employee: drop the link and restore the
   /// display name the admin gave the account before it was linked.
-  Future<void> _unlinkLoginAccounts(String employeeId) async {
+  @override
+  Future<void> deleteEmployee(String id) async {
+    // Offline, the query below would find no accounts instead of failing.
+    await checkOnline(firestore);
     final linked = await firestore
         .collection('users')
-        .where('employeeId', isEqualTo: employeeId)
+        .where('employeeId', isEqualTo: id)
         .get()
         .withNetworkTimeout();
-    if (linked.docs.isEmpty) return;
-    final batch = firestore.batch();
-    for (final doc in linked.docs) {
-      final ownName = (doc.data()['ownDisplayName'] as String?)?.trim() ?? '';
-      batch.update(doc.reference, {
-        'employeeId': null,
-        'employeeName': null,
-        if (ownName.isNotEmpty) 'displayName': ownName,
-      });
-    }
-    await batch.commit().withNetworkTimeout();
+
+    await writeOnline(firestore, (txn) {
+      for (final doc in linked.docs) {
+        final ownName = (doc.data()['ownDisplayName'] as String?)?.trim() ?? '';
+        txn.update(doc.reference, {
+          'employeeId': null,
+          'employeeName': null,
+          if (ownName.isNotEmpty) 'displayName': ownName,
+        });
+      }
+      txn.delete(firestore.collection('employees').doc(id));
+    });
   }
 
   String _getMimeType(String ext) {

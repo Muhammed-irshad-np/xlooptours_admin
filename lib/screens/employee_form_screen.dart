@@ -20,7 +20,10 @@ import '../widgets/custom_date_picker.dart';
 import 'vehicle_makes_screen.dart';
 import '../widgets/web_safe_image.dart';
 import '../core/widgets/modern_app_bar.dart';
+import '../core/error/exceptions.dart';
 import '../core/utils/activity_logger.dart';
+import '../core/utils/connection_check.dart';
+import '../injection_container.dart';
 import '../core/utils/change_diff_helper.dart';
 import '../core/constants/nationalities.dart';
 import '../widgets/searchable_dropdown.dart';
@@ -805,6 +808,10 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     _isSaving.value = true;
 
     try {
+      // Before the uploads, which would each wait for the connection.
+      await sl<ConnectionCheck>()();
+      if (!mounted) return;
+
       final id = _employeeId;
       final provider = context.read<EmployeeProvider>();
 
@@ -1091,7 +1098,12 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
       }
     } catch (e) {
       if (mounted) {
-        AppSnackBar.showError(context, 'Error saving employee: $e');
+        AppSnackBar.showError(
+          context,
+          e is NetworkException
+              ? 'No internet connection. The employee was not saved.'
+              : 'Error saving employee: $e',
+        );
       }
     } finally {
       if (mounted) {
