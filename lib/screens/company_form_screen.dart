@@ -40,6 +40,23 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
 
   final ValueNotifier<bool> _vatRegisteredInKSA = ValueNotifier(false);
 
+  /// True once the user has picked a VAT option on this form. Until then a tax
+  /// number already on the record is left alone, even if the record says "not
+  /// registered", so an unrelated edit never drops it.
+  bool _vatChoiceChanged = false;
+
+  /// The tax number to save: none when the user chose "Not VAT registered".
+  String? get _taxNumberToSave {
+    if (!_vatRegisteredInKSA.value && _vatChoiceChanged) return null;
+    final number = _taxRegController.text.trim();
+    return number.isEmpty ? null : number;
+  }
+
+  void _setVatRegistered(bool? value) {
+    _vatChoiceChanged = true;
+    _vatRegisteredInKSA.value = value!;
+  }
+
   final ValueNotifier<bool> _isSaving = ValueNotifier(false);
 
   @override
@@ -118,7 +135,7 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
             ),
             ConfirmDetailEntry(
               label: 'Tax Reg. No.',
-              value: _taxRegController.text.trim(),
+              value: _taxNumberToSave,
             ),
             if (_usesCaseCode.value)
               ConfirmDetailEntry(
@@ -185,9 +202,7 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
               ? null
               : _countryController.text.trim(),
           vatRegisteredInKSA: _vatRegisteredInKSA.value,
-          taxRegistrationNumber: _taxRegController.text.trim().isEmpty
-              ? null
-              : _taxRegController.text.trim(),
+          taxRegistrationNumber: _taxNumberToSave,
           city: _cityController.text.trim().isEmpty
               ? null
               : _cityController.text.trim(),
@@ -421,13 +436,13 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
                       title: const Text('Not VAT registered in KSA'),
                       value: false,
                       groupValue: vatRegisteredInKSA,
-                      onChanged: (val) => _vatRegisteredInKSA.value = val!,
+                      onChanged: _setVatRegistered,
                     ),
                     RadioListTile<bool>(
                       title: const Text('VAT registered in KSA'),
                       value: true,
                       groupValue: vatRegisteredInKSA,
-                      onChanged: (val) => _vatRegisteredInKSA.value = val!,
+                      onChanged: _setVatRegistered,
                     ),
                     if (vatRegisteredInKSA)
                       Padding(
@@ -435,10 +450,15 @@ class _CompanyFormScreenState extends State<CompanyFormScreen> {
                         child: TextFormField(
                           controller: _taxRegController,
                           decoration: const InputDecoration(
-                            labelText: 'Tax Registration Number',
+                            labelText: 'Tax Registration Number *',
                             border: OutlineInputBorder(),
                             prefixIcon: Icon(Icons.confirmation_number),
                           ),
+                          validator: (value) =>
+                              value == null || value.trim().isEmpty
+                              ? 'Enter the VAT number, or choose '
+                                    '"Not VAT registered in KSA"'
+                              : null,
                         ),
                       ),
                   ],
