@@ -35,4 +35,10 @@ void main() {
     expect(phoneLengthError('+44', '7911123456'), isNull);
     expect(phoneLengthError('+44', '123'), contains('6 to 14 digits'));
   });
+
+  test('the leading 0 goes only where it is not part of the number', () {
+    expect(withoutLeadingZero('+966', '0501234567'), '501234567');
+    expect(withoutLeadingZero('+966', '501234567'), '501234567');
+    expect(withoutLeadingZero('+39', '0612345678'), '0612345678');
+  });
 }

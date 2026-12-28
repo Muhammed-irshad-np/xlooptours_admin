@@ -28,3 +28,11 @@ String? phoneLengthError(String countryCode, String number) {
   final country = rule.country.isEmpty ? '' : ' for ${rule.country}';
   return 'Number is $problem: enter $expected digits$country';
 }
+
+/// [number] without the leading 0 used for calls inside the country, which is
+/// wrong after a country code: 0501234567 is +966 501234567. Only for the
+/// codes listed above, because in some other countries the 0 stays.
+String withoutLeadingZero(String countryCode, String number) =>
+    _lengths.containsKey(countryCode)
+    ? number.replaceFirst(RegExp(r'^0'), '')
+    : number;

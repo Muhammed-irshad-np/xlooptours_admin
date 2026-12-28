@@ -17,6 +17,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/services.dart';
+import 'package:xloop_invoice/core/utils/phone_length.dart';
 
 class RegistrationScreen extends StatefulWidget {
   final String? companyId;
@@ -75,6 +76,10 @@ class _RegistrationScreenState extends State<RegistrationScreen>
     'applicant_name': {'en': 'Applicant Name', 'ar': 'اسم مقدم الطلب'},
     'full_name': {'en': 'Full Name', 'ar': 'الاسم الكامل'},
     'whatsapp_number': {'en': 'Contact Number', 'ar': 'رقم التواصل'},
+    'invalid_phone': {
+      'en': 'Enter a valid contact number',
+      'ar': 'يرجى إدخال رقم تواصل صحيح',
+    },
     'search': {'en': 'Search', 'ar': 'بحث'},
     'start_typing': {
       'en': 'Start typing to search',
@@ -150,6 +155,14 @@ class _RegistrationScreenState extends State<RegistrationScreen>
       return _translations[key]?['ar'] ?? key;
     }
     return _translations[key]?['en'] ?? key;
+  }
+
+  String? _validatePhone(String? value) {
+    if (value == null || value.trim().isEmpty) return _tr('required');
+    final error = phoneLengthError(_countryCode.value, value);
+    if (error == null) return null;
+    // The detailed message only exists in English.
+    return _isArabic.value ? _tr('invalid_phone') : error;
   }
 
   String _getMobileDescKey() {
@@ -334,7 +347,9 @@ class _RegistrationScreenState extends State<RegistrationScreen>
 
       // Handle Phone with Country Code
       newCustomer = newCustomer.copyWith(
-        phone: '${_countryCode.value} ${_phoneController.text.trim()}',
+        phone:
+            '${_countryCode.value} '
+            '${withoutLeadingZero(_countryCode.value, _phoneController.text.trim())}',
       );
 
       if (!mounted) return;
@@ -792,6 +807,7 @@ class _RegistrationScreenState extends State<RegistrationScreen>
                             _buildDesktopInput(
                               controller: _phoneController,
                               label: _tr('whatsapp_number'),
+                              validator: _validatePhone,
                               icon: FontAwesomeIcons.whatsapp.data,
                               keyboardType: TextInputType.phone,
                               inputFormatters: [
@@ -1586,6 +1602,7 @@ class _RegistrationScreenState extends State<RegistrationScreen>
                     _buildMobileInput(
                       controller: _phoneController,
                       label: _tr('whatsapp_number'),
+                      validator: _validatePhone,
                       icon: FontAwesomeIcons.whatsapp.data,
                       isRequired: true,
                       keyboardType: TextInputType.phone,

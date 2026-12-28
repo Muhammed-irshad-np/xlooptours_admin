@@ -10,6 +10,7 @@ import '../features/customer/presentation/providers/customer_provider.dart';
 import '../widgets/responsive_layout.dart';
 import '../core/utils/activity_logger.dart';
 import '../core/utils/change_diff_helper.dart';
+import '../core/utils/phone_length.dart';
 import '../core/utils/phone_parts.dart';
 import '../core/widgets/confirm_save_dialog.dart';
 import '../core/widgets/unsaved_changes_guard.dart';
@@ -136,6 +137,24 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
       '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'
           .trim();
 
+  /// The number to save, without the leading 0 of 0501234567.
+  String get _phoneNumber =>
+      withoutLeadingZero(_countryCode, _phoneController.text.trim());
+
+  /// A number already on the record is left alone, so an older one with the
+  /// wrong length doesn't block unrelated edits.
+  String? _validatePhone(String? value) {
+    if (value == null || value.trim().isEmpty) return 'Enter mobile number';
+    final saved = widget.customer;
+    if (saved != null) {
+      final phone = splitStoredPhone(saved.phone);
+      if (phone.code == _countryCode && phone.number == value.trim()) {
+        return null;
+      }
+    }
+    return phoneLengthError(_countryCode, value);
+  }
+
   @override
   void dispose() {
     _firstNameController.dispose();
@@ -166,7 +185,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
             ),
             ConfirmDetailEntry(
               label: 'Phone',
-              value: '$_countryCode ${_phoneController.text.trim()}',
+              value: '$_countryCode $_phoneNumber',
             ),
           ],
         ),
@@ -201,7 +220,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
       _isSaving.value = true;
 
       try {
-        final phoneWithCode = '$_countryCode ${_phoneController.text.trim()}';
+        final phoneWithCode = '$_countryCode $_phoneNumber';
 
         // Check if we need to update company with new case codes
         if (_selectedCompany.value != null && _selectedCompany.value!.usesCaseCode) {
@@ -509,9 +528,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
               ),
               keyboardType: TextInputType.phone,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Enter mobile number'
-                  : null,
+              validator: _validatePhone,
             ),
           ],
         ),
