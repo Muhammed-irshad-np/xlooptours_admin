@@ -324,4 +324,34 @@ void main() {
     expect(_writes, isEmpty);
     await t.pumpAndSettle(const Duration(seconds: 10));
   });
+
+  testWidgets('authorizing a driver is confirmed before saving', (t) async {
+    await _open(
+      t,
+      (context) => showDialog<void>(
+        context: context,
+        builder: (_) => AuthorizeDriverToVehicleDialog(
+          vehicle: _vehicle.copyWith(tafweeds: const []),
+        ),
+      ),
+    );
+    await t.tap(find.text('Select Driver'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Test Driver').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Tafweed Expiry Date'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Next month'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('15'));
+    await t.tap(find.text('OK'));
+    await t.pumpAndSettle();
+    await _cancelThenConfirm(
+      t,
+      save: 'Authorize',
+      title: 'Confirm Tafweed Authorization',
+      shows: ['Toyota Hiace (ABC 123)', 'Test Driver', 'New expiry'],
+      write: 'vehicle',
+    );
+  });
 }
