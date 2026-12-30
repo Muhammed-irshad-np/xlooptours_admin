@@ -58,6 +58,20 @@ void main() {
     expect(missing(bahrainId: '900000000'), isEmpty);
   });
 
+  test('the Iqama is marked until something else replaces it', () {
+    bool needed(String nationality, {String bahrainId = '', DateTime? expiry}) =>
+        needsIqama(
+          nationality: nationality,
+          bahrainResidenceNumber: bahrainId,
+          bahrainResidenceExpiry: expiry,
+        );
+    expect(needed(''), isTrue);
+    expect(needed('Indian'), isTrue);
+    expect(needed('Saudi'), isFalse);
+    expect(needed('Indian', bahrainId: '900000000'), isTrue);
+    expect(needed('Indian', bahrainId: '900000000', expiry: date), isFalse);
+  });
+
   test('GCC nationals need a national ID and no Iqama', () {
     for (final nationality in ['Saudi', 'Bahraini', 'Omani']) {
       expect(kNationalities, contains(nationality));

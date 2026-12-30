@@ -9,6 +9,19 @@ const Set<String> _gccNationalities = {
   'Qatari',
 };
 
+/// Whether a new internal employee needs an Iqama. Until a nationality is
+/// chosen the answer is yes, as it is for most staff.
+bool needsIqama({
+  required String nationality,
+  required String bahrainResidenceNumber,
+  required DateTime? bahrainResidenceExpiry,
+}) {
+  if (_gccNationalities.contains(nationality.trim())) return false;
+  // Staff based in Bahrain hold a residence ID there instead of an Iqama.
+  return bahrainResidenceNumber.trim().isEmpty ||
+      bahrainResidenceExpiry == null;
+}
+
 /// What still has to be filled in before a new employee can be added, as field
 /// names to show the user. Empty when nothing is missing.
 ///
@@ -43,14 +56,14 @@ List<String> missingEmployeeDetails({
   // Which ID is needed is only known once the nationality is.
   if (_gccNationalities.contains(nationality.trim())) {
     if (idType != 'National ID' || blank(idNumber)) missing.add('National ID');
-  } else if (!blank(nationality)) {
-    // Staff based in Bahrain hold a residence ID there instead of an Iqama.
-    final hasBahrainResidence =
-        !blank(bahrainResidenceNumber) && bahrainResidenceExpiry != null;
-    if (!hasBahrainResidence) {
-      if (blank(iqamaNumber)) missing.add('Iqama Number');
-      if (iqamaExpiry == null) missing.add('Iqama Expiry');
-    }
+  } else if (!blank(nationality) &&
+      needsIqama(
+        nationality: nationality,
+        bahrainResidenceNumber: bahrainResidenceNumber,
+        bahrainResidenceExpiry: bahrainResidenceExpiry,
+      )) {
+    if (blank(iqamaNumber)) missing.add('Iqama Number');
+    if (iqamaExpiry == null) missing.add('Iqama Expiry');
   }
 
   if (blank(passportNumber)) missing.add('Passport No.');
