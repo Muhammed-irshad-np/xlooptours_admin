@@ -37,4 +37,84 @@ void main() {
 
     expect(find.text('Confirm & Save'), findsOneWidget);
   });
+
+  group('while typing, without pressing Save,', () {
+    final phone = find.widgetWithText(TextFormField, 'Primary Contact *');
+    const tooShort = 'Number is too short: enter 9 digits for Saudi Arabia';
+    const tooLong = 'Number is too long: enter 9 digits for Saudi Arabia';
+
+    Future<void> type(WidgetTester tester, Finder field, String digits) async {
+      var text = '';
+      for (final digit in digits.split('')) {
+        text += digit;
+        await tester.enterText(field, text);
+        await tester.pump();
+        text = tester.widget<TextFormField>(field).controller!.text;
+      }
+    }
+
+    String textOf(WidgetTester tester, Finder field) =>
+        tester.widget<TextFormField>(field).controller!.text;
+
+    testWidgets('a short number shows the message until it is complete', (
+      tester,
+    ) async {
+      await pumpEmployeeForm(tester);
+      expect(find.text(tooShort), findsNothing);
+      await type(tester, phone, '50123');
+      expect(find.text(tooShort), findsOneWidget);
+      await type(tester, phone, '501234567');
+      expect(find.text(tooShort), findsNothing);
+    });
+
+    testWidgets('extra digits are not accepted', (tester) async {
+      await pumpEmployeeForm(tester);
+      await type(tester, phone, '50123456789');
+      expect(textOf(tester, phone), '501234567');
+      await tester.enterText(phone, '');
+      await type(tester, phone, '050123456789');
+      expect(textOf(tester, phone), '0501234567');
+    });
+
+    testWidgets('a long pasted number is kept and reported', (tester) async {
+      await pumpEmployeeForm(tester);
+      await tester.enterText(phone, '966501234567');
+      await tester.pump();
+      expect(textOf(tester, phone), '966501234567');
+      expect(find.text(tooLong), findsOneWidget);
+    });
+
+    testWidgets('changing the country code checks the number again', (
+      tester,
+    ) async {
+      await pumpEmployeeForm(tester);
+      await type(tester, phone, '501234567');
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.widgetWithText(DropdownButtonFormField<String>, 'Code').first,
+          )
+          .onChanged!('+973');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Number is too long: enter 8 digits for Bahrain'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a secondary SIM is checked too and can be removed', (
+      tester,
+    ) async {
+      await pumpEmployeeForm(tester);
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      final sim = find.widgetWithText(TextFormField, 'Phone Number');
+      await type(tester, sim, '501');
+      expect(find.text(tooShort), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Remove Contact'));
+      await tester.pumpAndSettle();
+      expect(sim, findsNothing);
+      expect(find.text(tooShort), findsNothing);
+    });
+  });
 }
