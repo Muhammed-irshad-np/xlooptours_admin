@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../core/error/exceptions.dart';
 import '../../../../core/utils/network_timeout.dart';
+import '../../../../core/utils/online_write.dart';
 import '../models/company_model.dart';
 import 'package:flutter/foundation.dart';
 
@@ -104,6 +105,9 @@ class CompanyRemoteDataSourceImpl implements CompanyRemoteDataSource {
     }
 
     try {
+      // Offline, a query waits for the connection and the delete would then
+      // go ahead by itself.
+      await checkOnline(firestore);
       final found = await Future.wait([
         // Customers are stored in 'travelers'.
         linked('travelers', 'companyId'),
@@ -126,10 +130,15 @@ class CompanyRemoteDataSourceImpl implements CompanyRemoteDataSource {
   @override
   Future<void> insertCompany(CompanyModel company) async {
     try {
-      await firestore
-          .collection('companies')
-          .doc(company.id)
-          .set(company.toJson());
+      await writeOnline(
+        firestore,
+        (txn) => txn.set(
+          firestore.collection('companies').doc(company.id),
+          company.toJson(),
+        ),
+      );
+    } on NetworkException {
+      rethrow;
     } catch (e) {
       throw ServerException('Failed to insert company: $e');
     }
@@ -138,10 +147,15 @@ class CompanyRemoteDataSourceImpl implements CompanyRemoteDataSource {
   @override
   Future<void> updateCompany(CompanyModel company) async {
     try {
-      await firestore
-          .collection('companies')
-          .doc(company.id)
-          .set(company.toJson());
+      await writeOnline(
+        firestore,
+        (txn) => txn.set(
+          firestore.collection('companies').doc(company.id),
+          company.toJson(),
+        ),
+      );
+    } on NetworkException {
+      rethrow;
     } catch (e) {
       throw ServerException('Failed to update company: $e');
     }
@@ -150,9 +164,13 @@ class CompanyRemoteDataSourceImpl implements CompanyRemoteDataSource {
   @override
   Future<void> deleteCompany(String id) async {
     try {
-      await firestore.collection('companies').doc(id).delete();
-      // Try delete from legacy as well
-      await firestore.collection('customers').doc(id).delete();
+      await writeOnline(firestore, (txn) {
+        txn.delete(firestore.collection('companies').doc(id));
+        // Try delete from legacy as well
+        txn.delete(firestore.collection('customers').doc(id));
+      });
+    } on NetworkException {
+      rethrow;
     } catch (e) {
       throw ServerException('Failed to delete company: $e');
     }

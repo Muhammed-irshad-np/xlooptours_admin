@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../../../core/utils/online_write.dart';
 import '../models/customer_model.dart';
 
 abstract class CustomerRemoteDataSource {
@@ -44,22 +45,31 @@ class CustomerRemoteDataSourceImpl implements CustomerRemoteDataSource {
 
   @override
   Future<void> insertCustomer(CustomerModel customer) async {
-    await firestore
-        .collection('travelers')
-        .doc(customer.id)
-        .set(customer.toJson());
+    await writeOnline(
+      firestore,
+      (txn) => txn.set(
+        firestore.collection('travelers').doc(customer.id),
+        customer.toJson(),
+      ),
+    );
   }
 
   @override
   Future<void> updateCustomer(CustomerModel customer) async {
-    await firestore
-        .collection('travelers')
-        .doc(customer.id)
-        .update(customer.toJson());
+    await writeOnline(
+      firestore,
+      (txn) => txn.update(
+        firestore.collection('travelers').doc(customer.id),
+        customer.toJson(),
+      ),
+    );
   }
 
   @override
   Future<void> deleteCustomer(String id) async {
-    await firestore.collection('travelers').doc(id).delete();
+    await writeOnline(
+      firestore,
+      (txn) => txn.delete(firestore.collection('travelers').doc(id)),
+    );
   }
 }
