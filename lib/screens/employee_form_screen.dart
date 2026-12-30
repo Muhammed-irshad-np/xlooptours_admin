@@ -192,6 +192,29 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   String _requiredForNew(String label) =>
       widget.employee == null ? '$label *' : label;
 
+  /// Builds a label that is marked as required while an Iqama is needed, which
+  /// depends on the nationality and the Bahrain residence ID.
+  Widget _iqamaLabelBuilder(
+    String label,
+    Widget Function(String label) builder,
+  ) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _nationalityController,
+        _bahrainResidenceNumberController,
+        _bahrainResidenceExpiryDate,
+      ]),
+      builder: (context, _) {
+        final needed = needsIqama(
+          nationality: _nationalityController.text,
+          bahrainResidenceNumber: _bahrainResidenceNumberController.text,
+          bahrainResidenceExpiry: _bahrainResidenceExpiryDate.value,
+        );
+        return builder(needed ? _requiredForNew(label) : label);
+      },
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1979,18 +2002,24 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: ExpansionTile(
-                    title: const Text(
+                    title: _iqamaLabelBuilder(
                       'Iqama Details',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                      (label) => Text(
+                        label,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
                     ),
                     leading: const Icon(Icons.badge, color: Colors.blue),
                     childrenPadding: const EdgeInsets.all(16),
                     children: [
-                      _buildTextField(
-                        controller: _iqamaNumberController,
-                        label: 'Iqama Number',
-                        icon: Icons.numbers,
-                        keyboardType: TextInputType.number,
+                      _iqamaLabelBuilder(
+                        'Iqama Number',
+                        (label) => _buildTextField(
+                          controller: _iqamaNumberController,
+                          label: label,
+                          icon: Icons.numbers,
+                          keyboardType: TextInputType.number,
+                        ),
                       ),
                       SizedBox(height: 16.h),
                       Row(
@@ -1999,22 +2028,25 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                             child: ValueListenableBuilder<DateTime?>(
                               valueListenable: _iqamaExpiryDate,
                               builder: (context, date, _) {
-                                return CustomDatePicker(
-                                  label: 'Iqama Expiry',
-                                  date: date,
-                                  onTap: () async {
-                                    final picked = await showDatePicker(
-                                      context: context,
-                                      initialDate: date ?? DateTime.now(),
-                                      firstDate: DateTime(2000),
-                                      lastDate: DateTime(2100),
-                                    );
-                                    if (picked != null) {
-                                      _iqamaExpiryDate.value = picked;
-                                    }
-                                  },
-                                  onClear: () =>
-                                      _iqamaExpiryDate.value = null,
+                                return _iqamaLabelBuilder(
+                                  'Iqama Expiry',
+                                  (label) => CustomDatePicker(
+                                    label: label,
+                                    date: date,
+                                    onTap: () async {
+                                      final picked = await showDatePicker(
+                                        context: context,
+                                        initialDate: date ?? DateTime.now(),
+                                        firstDate: DateTime(2000),
+                                        lastDate: DateTime(2100),
+                                      );
+                                      if (picked != null) {
+                                        _iqamaExpiryDate.value = picked;
+                                      }
+                                    },
+                                    onClear: () =>
+                                        _iqamaExpiryDate.value = null,
+                                  ),
                                 );
                               },
                             ),
@@ -2155,9 +2187,9 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: ExpansionTile(
-                    title: const Text(
-                      'Passport Details',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                    title: Text(
+                      _requiredForNew('Passport Details'),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     leading: const Icon(Icons.book, color: Colors.orange),
                     childrenPadding: const EdgeInsets.all(16),
