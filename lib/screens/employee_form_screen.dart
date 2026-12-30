@@ -1760,11 +1760,10 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           _buildCountryCodeDropdown(),
           SizedBox(width: 8.w),
           Expanded(
-            child: _buildTextField(
+            child: _buildPhoneField(
               controller: _phoneController,
+              countryCode: _primaryCountryCode,
               label: 'Mobile No *',
-              icon: Icons.phone,
-              keyboardType: TextInputType.phone,
               validator: (v) => v!.trim().isEmpty
                   ? 'Please enter mobile number'
                   : _primaryPhoneLengthError(v),
@@ -2076,11 +2075,10 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                     _buildCountryCodeDropdown(),
                     SizedBox(width: 8.w),
                     Expanded(
-                      child: _buildTextField(
+                      child: _buildPhoneField(
                         controller: _phoneController,
+                        countryCode: _primaryCountryCode,
                         label: 'Primary Contact *',
-                        icon: Icons.phone,
-                        keyboardType: TextInputType.phone,
                         validator: (v) => v!.isEmpty
                             ? 'Please enter phone number'
                             : _primaryPhoneLengthError(v),
@@ -2960,6 +2958,28 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     );
   }
 
+  /// A phone number that is checked while it is typed, and again when its
+  /// country code changes.
+  Widget _buildPhoneField({
+    required TextEditingController controller,
+    required ValueNotifier<String> countryCode,
+    required String label,
+    required String? Function(String?) validator,
+  }) {
+    return ValueListenableBuilder<String>(
+      valueListenable: countryCode,
+      builder: (context, code, _) => _buildTextField(
+        controller: controller,
+        label: label,
+        icon: Icons.phone,
+        keyboardType: TextInputType.phone,
+        validator: validator,
+        extraFormatters: [PhoneLengthFormatter(code)],
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+      ),
+    );
+  }
+
   Widget _buildTextField({
     required TextEditingController controller,
     required String label,
@@ -2967,6 +2987,8 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     String? Function(String?)? validator,
     TextInputType? keyboardType,
     bool isName = false,
+    List<TextInputFormatter> extraFormatters = const [],
+    AutovalidateMode? autovalidateMode,
   }) {
     // Automatically derive inputFormatters from keyboardType
     List<TextInputFormatter>? formatters;
@@ -2985,7 +3007,8 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
-      inputFormatters: formatters,
+      inputFormatters: [...?formatters, ...extraFormatters],
+      autovalidateMode: autovalidateMode,
       textCapitalization:
           isName ? TextCapitalization.words : TextCapitalization.none,
       decoration: InputDecoration(
@@ -3317,11 +3340,10 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               ),
               SizedBox(width: 8.w),
               Expanded(
-                child: _buildTextField(
+                child: _buildPhoneField(
                   controller: entry.phoneController,
+                  countryCode: entry.countryCode,
                   label: 'Phone Number',
-                  icon: Icons.phone,
-                  keyboardType: TextInputType.phone,
                   validator: (v) => _simLengthError(entry, v!),
                 ),
               ),

@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 /// How many digits a phone number has after the country code, for the codes
 /// the employee form offers.
 const Map<String, ({int min, int max, String country})> _lengths = {
@@ -11,6 +13,9 @@ const Map<String, ({int min, int max, String country})> _lengths = {
   '+91': (min: 10, max: 10, country: 'India'),
 };
 
+({int min, int max, String country}) _ruleFor(String countryCode) =>
+    _lengths[countryCode] ?? (min: 6, max: 14, country: '');
+
 /// Why [number] has the wrong length for [countryCode], or null when it fits.
 /// A leading 0, as in 0501234567, is not counted. Codes that aren't listed
 /// only get the international limits.
@@ -18,7 +23,7 @@ String? phoneLengthError(String countryCode, String number) {
   final digits = number
       .replaceAll(RegExp(r'\D'), '')
       .replaceFirst(RegExp(r'^0'), '');
-  final rule = _lengths[countryCode] ?? (min: 6, max: 14, country: '');
+  final rule = _ruleFor(countryCode);
   if (digits.length >= rule.min && digits.length <= rule.max) return null;
 
   final problem = digits.length < rule.min ? 'too short' : 'too long';
@@ -36,3 +41,24 @@ String withoutLeadingZero(String countryCode, String number) =>
     _lengths.containsKey(countryCode)
     ? number.replaceFirst(RegExp(r'^0'), '')
     : number;
+
+/// Ignores a digit typed after the number is already as long as [countryCode]
+/// allows. A longer number that is pasted stays as it is, to be reported by
+/// [phoneLengthError]: cutting it off could leave a wrong number that looks
+/// right, as with 966501234567.
+class PhoneLengthFormatter extends TextInputFormatter {
+  const PhoneLengthFormatter(this.countryCode);
+
+  final String countryCode;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final typedOneDigit = newValue.text.length == oldValue.text.length + 1;
+    final leadingZero = newValue.text.startsWith('0') ? 1 : 0;
+    final max = _ruleFor(countryCode).max + leadingZero;
+    return typedOneDigit && newValue.text.length > max ? oldValue : newValue;
+  }
+}
