@@ -119,6 +119,12 @@ class _Txn implements Transaction {
   _Txn(this.db);
   final _Firestore db;
 
+  /// The connection check before the delete.
+  @override
+  Future<DocumentSnapshot<T>> get<T extends Object?>(
+    DocumentReference<T> ref,
+  ) async => _Doc({}) as DocumentSnapshot<T>;
+
   @override
   Transaction delete(DocumentReference ref) {
     db.deleted.add(ref.id);

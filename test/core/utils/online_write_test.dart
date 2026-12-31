@@ -17,13 +17,23 @@ import 'package:xloop_invoice/features/employee/domain/entities/employee_entity.
 /// document is not implemented, so any write that could be queued offline
 /// fails the test with an UnimplementedError.
 class _Firestore implements FirebaseFirestore {
-  _Firestore({this.error, this.failures = 1 << 30, this.readError});
+  _Firestore({
+    this.error,
+    this.failures = 1 << 30,
+    this.readError,
+    this.connection,
+  });
 
   final Object? error;
 
-  /// How many tries fail with [error] before one goes through.
+  /// How many saves fail with [error] before one goes through.
   final int failures;
   int tries = 0;
+  int _saves = 0;
+
+  /// Requests are held until this completes and are then delivered, as the
+  /// network does when the connection was lost without the browser noticing.
+  final Future<void>? connection;
 
   /// What a read inside the transaction fails with.
   final Object? readError;
@@ -42,8 +52,6 @@ class _Firestore implements FirebaseFirestore {
     // The web SDK keeps trying in the background after the app gave up, so
     // more than one attempt could still save once the connection is back.
     expect(maxAttempts, 1);
-    // And it gives up on a request itself after 15 seconds.
-    expect(timeout, greaterThan(const Duration(seconds: 15)));
     tries++;
     final txn = _Txn(readError);
     final T result;
@@ -53,9 +61,22 @@ class _Firestore implements FirebaseFirestore {
       // What the web SDK makes of any error thrown in the handler.
       throw Exception('Dart exception thrown from converted Future.');
     }
-    if (error != null && tries <= failures) throw error!;
-    writes.addAll(txn.writes);
-    return result;
+    if (txn.writes.isNotEmpty) {
+      _saves++;
+      // And it gives up on a request itself after 15 seconds.
+      expect(timeout, greaterThan(const Duration(seconds: 15)));
+    }
+    final delivered = (connection ?? Future<void>.value()).then((_) {
+      final clashes = failures < 1 << 30;
+      if (error != null &&
+          _saves <= failures &&
+          (txn.writes.isNotEmpty || !clashes)) {
+        throw error!;
+      }
+      writes.addAll(txn.writes);
+      return result;
+    });
+    return delivered.timeout(timeout);
   }
 
   @override
@@ -211,6 +232,26 @@ void main() {
     }
   }
 
+  for (final name in _writes(_Firestore()).keys) {
+    testWidgets('$name is not saved later when the connection comes back', (
+      tester,
+    ) async {
+      final connection = Completer<void>();
+      final db = _Firestore(connection: connection.future);
+      Object? error;
+      unawaited(
+        _writes(db)[name]!().then((_) {}, onError: (Object e) => error = e),
+      );
+
+      await tester.pump(const Duration(seconds: 6));
+      expect(error, isA<NetworkException>());
+
+      connection.complete();
+      await tester.pump(const Duration(seconds: 30));
+      expect(db.writes, isEmpty);
+    });
+  }
+
   test('writes go through when online', () async {
     final db = _Firestore();
     for (final write in _writes(db).values) {
@@ -249,7 +290,8 @@ void main() {
       failures: 2,
     );
     await _writes(db)['add employee']!();
-    expect(db.tries, 3);
+    // The connection check, two clashes, and the save.
+    expect(db.tries, 4);
     expect(db.writes, ['set counters/employee_code', 'set employees/e1']);
   });
 
