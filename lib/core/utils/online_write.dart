@@ -9,6 +9,9 @@ import '../error/exceptions.dart';
 /// report a failure for a save that can still go through.
 const Duration _kTransactionTimeout = Duration(seconds: 20);
 
+/// How long the server may take to show that it can be reached.
+const Duration _kReachableTimeout = Duration(seconds: 5);
+
 /// How often a save is tried when someone else changed the same document.
 const int _kContentionAttempts = 5;
 
@@ -21,9 +24,23 @@ const int _kContentionAttempts = 5;
 /// default it is tried five times, and those tries go on in the background
 /// after `timeout`. So each one here gets a single attempt: offline it fails
 /// at once, and nothing is left that could still save later.
+///
+/// That is not enough when the connection is lost without the browser noticing.
+/// The save is then already on its way, and the network delivers it once the
+/// connection is back, even after we gave up on it. So nothing is sent before
+/// the server has answered [checkOnline].
 Future<T> runOnline<T>(
   FirebaseFirestore firestore,
   TransactionHandler<T> handler,
+) async {
+  await checkOnline(firestore);
+  return _runOnce(firestore, handler, _kTransactionTimeout);
+}
+
+Future<T> _runOnce<T>(
+  FirebaseFirestore firestore,
+  TransactionHandler<T> handler,
+  Duration timeout,
 ) async {
   for (var attempt = 1; ; attempt++) {
     // On the web, an error thrown in [handler], such as a read that fails
@@ -40,7 +57,7 @@ Future<T> runOnline<T>(
             rethrow;
           }
         },
-        timeout: _kTransactionTimeout,
+        timeout: timeout,
         maxAttempts: 1,
       );
     } catch (e, stack) {
@@ -66,12 +83,14 @@ Future<void> writeOnline(
 /// Throws a [NetworkException] at once when the server can't be reached.
 ///
 /// An ordinary read waits up to ten seconds for the connection to come back,
-/// and then carries on as if nothing had happened.
+/// and then carries on as if nothing had happened. This only reads, so it does
+/// no harm if it still reaches the server after we stopped waiting.
 Future<void> checkOnline(FirebaseFirestore firestore) async {
   try {
-    await runOnline<void>(
+    await _runOnce<void>(
       firestore,
       (txn) => txn.get(firestore.collection('settings').doc('vehicle_alerts')),
+      _kReachableTimeout,
     );
   } on FirebaseException {
     // Any other answer still came from the server.
